@@ -410,7 +410,7 @@ impl Resolver for ScreenResolver {
     }
 }
 
-/// A template with default thresholds (0.85 / 0.7). The `Screen` resolver never
+/// A template with default thresholds (0.8 / 0.65). The `Screen` resolver never
 /// reads its pixels; it only needs to exist so the graph validates.
 pub fn stub_target() -> Target {
     Target::Template(TemplateTarget::new(

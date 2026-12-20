@@ -90,21 +90,21 @@ export function TargetsPanel() {
                 {open === name && target.type === 'template' && (
                   <div className="grid grid-cols-2 gap-2 border-t border-line p-2">
                     <Field label="命中阈值" hint="低于此分不点击">
-                      <NumberInput min={0} max={1} step={0.01} value={target.threshold ?? 0.85} onChange={(threshold) => patchTarget(name, { threshold })} />
+                      <NumberInput min={0} max={1} step={0.01} value={target.threshold ?? 0.8} onChange={(threshold) => patchTarget(name, { threshold })} />
                     </Field>
                     <Field label="告警阈值" hint="低于此分记警告">
-                      <NumberInput min={0} max={1} step={0.01} value={target.warnThreshold ?? 0.7} onChange={(warnThreshold) => patchTarget(name, { warnThreshold })} />
+                      <NumberInput min={0} max={1} step={0.01} value={target.warnThreshold ?? 0.65} onChange={(warnThreshold) => patchTarget(name, { warnThreshold })} />
                     </Field>
                     <Field label="颜色校验">
-                      <Select value={target.verify ?? 'none'} onChange={(e) => patchTarget(name, { verify: e.target.value as 'none' | 'rgb' })}>
-                        <option value="none">关闭</option>
+                      <Select value={target.verify ?? 'rgb'} onChange={(e) => patchTarget(name, { verify: e.target.value as 'none' | 'rgb' })}>
                         <option value="rgb">RGB 校验</option>
+                        <option value="none">关闭</option>
                       </Select>
                     </Field>
                     <Field label="多个命中时">
-                      <Select value={target.multi ?? 'nearest-last'} onChange={(e) => patchTarget(name, { multi: e.target.value as 'nearest-last' | 'highest' | 'center' | 'nth' })}>
-                        <option value="nearest-last">离上次最近</option>
+                      <Select value={target.multi ?? 'highest'} onChange={(e) => patchTarget(name, { multi: e.target.value as 'nearest-last' | 'highest' | 'center' | 'nth' })}>
                         <option value="highest">得分最高</option>
+                        <option value="nearest-last">离上次最近</option>
                         <option value="center">最靠近中心</option>
                         <option value="nth">第 N 个</option>
                       </Select>

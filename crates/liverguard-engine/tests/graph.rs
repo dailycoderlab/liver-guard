@@ -147,8 +147,8 @@ fn a_match_below_the_threshold_is_not_clicked() {
 
 #[test]
 fn a_score_just_above_the_threshold_is_clicked_without_warning() {
-    // The warn line (0.7) sits below the threshold (0.85), so an accepted match never warns.
-    let screen = Screen::default().show("a", 0.86);
+    // The warn line (0.65) sits below the threshold (0.8), so an accepted match never warns.
+    let screen = Screen::default().show("a", 0.81);
     let ir = GraphBuilder::new(&["a"])
         .node("t", tap("a"))
         .wire("start", handle::NEXT, "t")

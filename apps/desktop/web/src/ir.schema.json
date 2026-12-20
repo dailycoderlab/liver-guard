@@ -1001,7 +1001,7 @@
         },
         "multi": {
           "$ref": "#/$defs/Multi",
-          "default": "nearest-last"
+          "default": "highest"
         },
         "nth": {
           "type": [
@@ -1056,7 +1056,7 @@
         "threshold": {
           "type": "number",
           "format": "double",
-          "default": 0.85
+          "default": 0.8
         },
         "verify": {
           "$ref": "#/$defs/Verify",
@@ -1065,7 +1065,7 @@
         "warnThreshold": {
           "type": "number",
           "format": "double",
-          "default": 0.7
+          "default": 0.65
         }
       },
       "required": [

@@ -22,9 +22,11 @@ describe('spread', () => {
     expect(describeSpread(1.8)).toBe('分散');
   });
 
-  it('new click and swipe nodes start at the recommended spread', () => {
+  it('new click and swipe nodes default to human mode at the recommended spread', () => {
     for (const type of ['tap', 'longPress', 'swipe'] as const) {
-      expect(NODE_SPECS[type].defaults().spread).toBe(DEFAULT_SPREAD);
+      const defaults = NODE_SPECS[type].defaults();
+      expect(defaults.human).toBe(true);
+      expect(defaults.spread).toBe(DEFAULT_SPREAD);
     }
   });
 });
