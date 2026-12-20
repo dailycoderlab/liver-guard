@@ -36,8 +36,8 @@ function SpreadField({ params, set }: { params: Params; set: (patch: Params) => 
 function HumanSelect({ value, onChange }: { value: boolean; onChange: (human: boolean) => void }) {
   return (
     <Select value={value ? 'human' : 'exact'} onChange={(e) => onChange(e.target.value === 'human')}>
-      <option value="exact">精确（直接点锚点）</option>
       <option value="human">拟人（曲线移动、落点与时长随机）</option>
+      <option value="exact">精确（直接点锚点）</option>
     </Select>
   );
 }

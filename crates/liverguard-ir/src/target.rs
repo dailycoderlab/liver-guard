@@ -66,8 +66,8 @@ pub enum Mask {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum Multi {
-    #[default]
     NearestLast,
+    #[default]
     Highest,
     Center,
     Nth,
@@ -136,11 +136,11 @@ fn default_strategy() -> Vec<Strategy> {
 }
 
 fn default_threshold() -> f64 {
-    0.85
+    0.8
 }
 
 fn default_warn_threshold() -> f64 {
-    0.7
+    0.65
 }
 
 fn yes() -> bool {
@@ -163,7 +163,7 @@ impl TemplateTarget {
             warn_threshold: default_warn_threshold(),
             verify: Verify::Rgb,
             mask: Mask::None,
-            multi: Multi::NearestLast,
+            multi: Multi::Highest,
             nth: None,
             auto: true,
         }
