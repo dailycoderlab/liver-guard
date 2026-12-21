@@ -15,7 +15,9 @@
 pub mod ax;
 pub mod capture;
 pub mod input;
+pub mod notify;
 pub mod permissions;
+pub mod power;
 pub mod window;
 
 #[cfg(feature = "driver")]

@@ -1,6 +1,6 @@
 //! `WinDriver`: the Windows implementation of the engine's `Driver`.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use liverguard_engine::{Driver, DriverError, DriverResult, PointerAction};
 use liverguard_ir::{Bounds, Rect};
@@ -106,11 +106,21 @@ impl WinDriver {
                 "Input point is outside the selected window",
             ));
         }
-        for other in window::occluding_windows(&target, 0.000001) {
-            if points.iter().any(|&(x, y)| other.bounds.contains(x, y)) {
-                return Err(DriverError::failed(
-                    "Selected window is covered at the input point",
-                ));
+        if !points.is_empty() {
+            let deadline = Instant::now() + Duration::from_millis(250);
+            loop {
+                let covered = window::occluding_windows(&target, 0.000001)
+                    .iter()
+                    .any(|other| points.iter().any(|&(x, y)| other.bounds.contains(x, y)));
+                if !covered {
+                    break;
+                }
+                if !self.activate_window || Instant::now() >= deadline {
+                    return Err(DriverError::failed(
+                        "Selected window is covered at the input point",
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(25));
             }
         }
         Ok(())

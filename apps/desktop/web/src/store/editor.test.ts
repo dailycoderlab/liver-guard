@@ -115,4 +115,11 @@ describe('run overlay', () => {
     expect(state().runStatus).toBe('idle');
     expect(state().lastResult?.state).toBe('done');
   });
+
+  it('transitions to stopping and logs the source on external stop requests', () => {
+    state().beginRun();
+    state().applyRunMessage({ kind: 'stopping', source: 'tray' });
+    expect(state().runStatus).toBe('stopping');
+    expect(state().logs.at(-1)).toMatchObject({ event: 'stop_requested', payload: { source: 'tray' } });
+  });
 });

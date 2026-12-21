@@ -1,11 +1,10 @@
-import { Bell, BellRing, LayoutGrid, Redo2, Save, ScanSearch, ShieldCheck, Undo2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { backend } from '@/api';
+import { LayoutGrid, Redo2, Save, ScanSearch, Settings, ShieldCheck, Undo2 } from 'lucide-react';
+import { useState } from 'react';
 import { probeNow, save, validateNow } from '@/store/actions';
 import { useEditor } from '@/store/editor';
 import { useUi } from '@/store/ui';
-import { isNotifyOn, NotifyDialog } from './NotifyDialog';
 import { RunControls } from './RunControls';
+import { SettingsDialog } from './SettingsDialog';
 import { SurfacePicker } from './SurfacePicker';
 import { UpdateButton } from './UpdateButton';
 import { Button } from './ui';
@@ -19,11 +18,7 @@ export function TopBar() {
   const runStatus = useEditor((s) => s.runStatus);
   const { undo, redo, layout } = useEditor.getState();
   const probing = useUi((s) => s.probing);
-  const [notifySettings, setNotifySettings] = useState(false);
-  const [notifyOn, setNotifyOn] = useState(false);
-  useEffect(() => {
-    void backend.getNotifyConfig().then((c) => setNotifyOn(isNotifyOn(c)), () => undefined);
-  }, []);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const open = !!scriptId;
   const running = runStatus !== 'idle';
 
@@ -49,8 +44,9 @@ export function TopBar() {
         <LayoutGrid size={15} /> 整理
       </Button>
 
-      <Button variant="ghost" onClick={() => setNotifySettings(true)} title={notifyOn ? '运行通知：已开启' : '运行通知：未开启。脚本出错、循环执行完成时发送 Webhook（钉钉、企业微信、飞书等）'}>
-        {notifyOn ? <BellRing size={15} className="text-emerald-400" /> : <Bell size={15} />}
+      <Button variant="ghost" onClick={() => setSettingsOpen(true)} title="设置（后台运行、系统通知、Webhook 告警）">
+        <Settings size={15} />
+        设置
       </Button>
 
       <div className="mx-1 h-5 w-px bg-line" />
@@ -70,7 +66,7 @@ export function TopBar() {
         <div className="mx-1 h-5 w-px bg-line" />
         <RunControls />
       </div>
-      <NotifyDialog open={notifySettings} onOpenChange={setNotifySettings} onSaved={(c) => setNotifyOn(isNotifyOn(c))} />
+      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
     </header>
   );
 }

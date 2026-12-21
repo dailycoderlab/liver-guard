@@ -3,6 +3,7 @@ import { relaunch } from '@tauri-apps/plugin-process';
 import { check, type Update } from '@tauri-apps/plugin-updater';
 import type { IrDoc, Problem, Target } from '@/ir/model';
 import type {
+  AppConfig,
   Backend,
   Bounds,
   FramePacket,
@@ -65,6 +66,10 @@ export const tauriBackend: Backend = {
   getNotifyConfig: () => invoke<NotifyConfig>('get_notify_config'),
   saveNotifyConfig: (config) => invoke<void>('save_notify_config', { config }),
   sendTestNotification: (config) => invoke<void>('send_test_notification', { config }),
+  getAppConfig: () => invoke<AppConfig>('get_app_config'),
+  saveAppConfig: (config) => invoke<void>('save_app_config', { config }),
+  sendTestSystemNotification: () => invoke<void>('send_test_system_notification'),
+  quitApp: () => invoke<void>('quit_app'),
   deleteScript: (id) => invoke<void>('delete_script', { id }),
   validate: (ir: IrDoc) => invoke<Problem[]>('validate_ir', { ir }),
 

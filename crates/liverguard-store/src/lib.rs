@@ -46,12 +46,39 @@ pub struct ScriptRecord {
     pub ir: IrDoc,
 }
 
+/// App-wide background, tray and desktop notification preferences.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AppConfig {
+    /// Hide the main window to the system tray when a script starts running.
+    pub hide_on_run: bool,
+    /// Hide to the system tray instead of quitting when clicking the window close button.
+    pub close_to_tray: bool,
+    /// Send an OS-level desktop notification when a run completes or fails.
+    pub system_notify: bool,
+    /// Prevent system/display idle sleep (and macOS App Nap) while a script is running.
+    pub prevent_sleep: bool,
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self {
+            hide_on_run: false,
+            close_to_tray: true,
+            system_notify: true,
+            prevent_sleep: true,
+        }
+    }
+}
+
 /// App-wide settings, kept apart from scripts: they belong to this machine (the webhook URL
 /// carries a secret token) and must not travel with an exported script.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Settings {
     #[serde(default)]
     pub notify: NotifyConfig,
+    #[serde(default)]
+    pub app: AppConfig,
 }
 
 /// `format` value of a script export file.
@@ -703,10 +730,23 @@ mod tests {
         let (dir, store) = store();
         assert_eq!(store.load_settings().unwrap(), Settings::default());
         assert!(!store.load_settings().unwrap().notify.is_enabled());
+        assert_eq!(
+            store.load_settings().unwrap().app,
+            AppConfig {
+                hide_on_run: false,
+                close_to_tray: true,
+                system_notify: true,
+                prevent_sleep: true,
+            }
+        );
 
         let mut settings = Settings::default();
         settings.notify.url = "https://example.com/hook".into();
         settings.notify.channel = liverguard_notify::Channel::Feishu;
+        settings.app.hide_on_run = true;
+        settings.app.close_to_tray = false;
+        settings.app.system_notify = false;
+        settings.app.prevent_sleep = false;
         store.save_settings(&settings).unwrap();
         assert_eq!(store.load_settings().unwrap(), settings);
 
@@ -714,6 +754,26 @@ mod tests {
         let record = store.create_script("One", IrDoc::empty("x")).unwrap();
         let exported = serde_json::to_string(&store.export_script(&record.id).unwrap()).unwrap();
         assert!(!exported.contains("example.com"));
+        assert!(!exported.contains("hideOnRun"));
+
+        // Legacy settings.json without `app`, or with partial `app`, fills defaults cleanly.
+        fs::write(
+            dir.path().join("settings.json"),
+            br#"{"notify":{"channel":"dingtalk","url":"","secret":"","keyword":""}}"#,
+        )
+        .unwrap();
+        assert_eq!(store.load_settings().unwrap().app, AppConfig::default());
+
+        fs::write(
+            dir.path().join("settings.json"),
+            br#"{"app":{"hideOnRun":true}}"#,
+        )
+        .unwrap();
+        let partial = store.load_settings().unwrap();
+        assert!(partial.app.hide_on_run);
+        assert!(partial.app.close_to_tray);
+        assert!(partial.app.system_notify);
+        assert!(partial.app.prevent_sleep);
 
         // A damaged file is an error, not a silent "alerts off".
         fs::write(dir.path().join("settings.json"), b"{broken").unwrap();

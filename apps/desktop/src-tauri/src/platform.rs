@@ -36,7 +36,27 @@ pub struct PermissionInfo {
 #[cfg(target_os = "macos")]
 mod imp {
     use super::*;
-    use liverguard_driver_mac::{permissions, window, MacDriver, SurfaceSelector};
+    use liverguard_driver_mac::{notify, permissions, power, window, MacDriver, SurfaceSelector};
+
+    /// macOS menu bar icons always open their menu on click; Windows toggles the window on left click.
+    pub const TRAY_MENU_ON_LEFT_CLICK: bool = true;
+
+    pub struct KeepAwakeGuard(#[allow(dead_code)] power::KeepAwakeGuard);
+
+    pub fn keep_awake(reason: &str) -> KeepAwakeGuard {
+        KeepAwakeGuard(power::KeepAwakeGuard::new(reason))
+    }
+
+    /// True when macOS asks the app to reopen (e.g. clicking its Dock icon) with no visible window.
+    pub fn is_reopen_without_windows(event: &tauri::RunEvent) -> bool {
+        matches!(
+            event,
+            tauri::RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            }
+        )
+    }
 
     pub fn make_driver(surface: Surface) -> Box<dyn Driver> {
         let selector = match surface {
@@ -86,13 +106,37 @@ mod imp {
         permissions::open_settings(kind);
     }
 
-    pub fn prepare_process() {}
+    pub fn prepare_process() {
+        notify::prepare();
+    }
+
+    pub fn send_system_notification(
+        _app: &tauri::AppHandle,
+        title: &str,
+        body: &str,
+        _request_if_needed: bool,
+    ) -> Result<(), String> {
+        notify::send(title, body)
+    }
 }
 
 #[cfg(windows)]
 mod imp {
     use super::*;
-    use liverguard_driver_win::{capture, window, SurfaceSelector, WinDriver};
+    use liverguard_driver_win::{capture, power, window, SurfaceSelector, WinDriver};
+    use tauri_plugin_notification::{NotificationExt, PermissionState};
+
+    pub const TRAY_MENU_ON_LEFT_CLICK: bool = false;
+
+    pub struct KeepAwakeGuard(#[allow(dead_code)] power::KeepAwakeGuard);
+
+    pub fn keep_awake(reason: &str) -> KeepAwakeGuard {
+        KeepAwakeGuard(power::KeepAwakeGuard::new(reason))
+    }
+
+    pub fn is_reopen_without_windows(_event: &tauri::RunEvent) -> bool {
+        false
+    }
 
     pub fn make_driver(surface: Surface) -> Box<dyn Driver> {
         let selector = match surface {
@@ -144,11 +188,58 @@ mod imp {
     pub fn prepare_process() {
         liverguard_driver_win::init_dpi_awareness();
     }
+
+    pub fn send_system_notification(
+        app: &tauri::AppHandle,
+        title: &str,
+        body: &str,
+        request_if_needed: bool,
+    ) -> Result<(), String> {
+        let notifier = app.notification();
+        if let Ok(state) = notifier.permission_state() {
+            match state {
+                PermissionState::Denied => {
+                    return Err(
+                        "系统通知权限被拒绝，请在系统设置的「通知」里允许 LiverGuard".to_string(),
+                    );
+                }
+                PermissionState::Prompt | PermissionState::PromptWithRationale
+                    if request_if_needed =>
+                {
+                    if matches!(notifier.request_permission(), Ok(PermissionState::Denied)) {
+                        return Err(
+                            "系统通知权限被拒绝，请在系统设置的「通知」里允许 LiverGuard"
+                                .to_string(),
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
+        notifier
+            .builder()
+            .title(title)
+            .body(body)
+            .show()
+            .map_err(|e| e.to_string())
+    }
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
 mod imp {
     use super::*;
+
+    pub const TRAY_MENU_ON_LEFT_CLICK: bool = false;
+
+    pub struct KeepAwakeGuard;
+
+    pub fn keep_awake(_reason: &str) -> KeepAwakeGuard {
+        KeepAwakeGuard
+    }
+
+    pub fn is_reopen_without_windows(_event: &tauri::RunEvent) -> bool {
+        false
+    }
 
     pub fn make_driver(_surface: Surface) -> Box<dyn Driver> {
         unimplemented!("this platform is not supported yet (macOS and Windows only)")
@@ -178,11 +269,21 @@ mod imp {
     pub fn open_permission_settings(_kind: &str) {}
 
     pub fn prepare_process() {}
+
+    pub fn send_system_notification(
+        _app: &tauri::AppHandle,
+        _title: &str,
+        _body: &str,
+        _request_if_needed: bool,
+    ) -> Result<(), String> {
+        Err("当前平台暂不支持系统通知".to_string())
+    }
 }
 
 pub use imp::{
-    list_windows, make_driver, open_permission_settings, permissions, prepare_process,
-    request_permissions,
+    is_reopen_without_windows, keep_awake, list_windows, make_driver, open_permission_settings,
+    permissions, prepare_process, request_permissions, send_system_notification,
+    TRAY_MENU_ON_LEFT_CLICK,
 };
 
 /// Logical point of a pixel in a frame.

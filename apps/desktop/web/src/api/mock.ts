@@ -4,6 +4,7 @@
 
 import { emptyDoc, type IrDoc, type Problem, type Target } from '@/ir/model';
 import type {
+  AppConfig,
   Backend,
   FramePacket,
   NotifyConfig,
@@ -22,7 +23,14 @@ import type {
 const STORE_KEY = 'liverguard.mock.scripts';
 const RUNS_KEY = 'liverguard.mock.runs';
 const NOTIFY_KEY = 'liverguard.mock.notify';
+const APP_KEY = 'liverguard.mock.app';
 const SCENE = { w: 960, h: 600 };
+const DEFAULT_APP_CONFIG: AppConfig = {
+  hideOnRun: false,
+  closeToTray: true,
+  systemNotify: true,
+  preventSleep: true,
+};
 
 function load<T>(key: string, fallback: T): T {
   try {
@@ -263,6 +271,17 @@ export const mockBackend: Backend = {
     await sleep(400);
     throw new Error('浏览器模拟后端不会真的发送；请在桌面应用里测试');
   },
+  async getAppConfig() {
+    return { ...DEFAULT_APP_CONFIG, ...load<Partial<AppConfig>>(APP_KEY, {}) };
+  },
+  async saveAppConfig(config) {
+    localStorage.setItem(APP_KEY, JSON.stringify(config));
+  },
+  async sendTestSystemNotification() {
+    await sleep(150);
+    throw new Error('浏览器模拟后端不支持系统原生通知；请在桌面应用里测试');
+  },
+  async quitApp() {},
   async deleteScript(id) {
     saveScripts(scripts().filter((s) => s.id !== id));
   },

@@ -83,6 +83,7 @@ export interface RunResult {
 export type RunMessage =
   | { kind: 'log'; level: string; event: string; payload: unknown }
   | { kind: 'node'; nodeId: string; state: NodeState; score?: number; point?: [number, number]; message?: string }
+  | { kind: 'stopping'; source: string }
   | { kind: 'done'; runId: string; result: RunResult };
 
 export interface RunSummary extends Partial<RunResult> {
@@ -107,6 +108,18 @@ export interface NotifyConfig {
   secret: string;
   /** The robot's keyword rule; prepended to the message when missing. */
   keyword: string;
+}
+
+/** App-wide background, tray and OS notification settings. */
+export interface AppConfig {
+  /** Hide the main window to the system tray when a script starts running. */
+  hideOnRun: boolean;
+  /** Hide to the system tray instead of quitting when clicking the window close button. */
+  closeToTray: boolean;
+  /** Send an OS-level desktop notification when a run finishes or fails (never restores the window). */
+  systemNotify: boolean;
+  /** Prevent OS idle sleep / display sleep (and macOS App Nap) while a script is running. */
+  preventSleep: boolean;
 }
 
 /** A newer release found by the in-app updater. */
@@ -138,6 +151,12 @@ export interface Backend {
   saveNotifyConfig(config: NotifyConfig): Promise<void>;
   /** Send a test message with this (possibly unsaved) config; rejects with the reason. */
   sendTestNotification(config: NotifyConfig): Promise<void>;
+  getAppConfig(): Promise<AppConfig>;
+  saveAppConfig(config: AppConfig): Promise<void>;
+  /** Send a test OS-level desktop notification (prompts for permission when needed). */
+  sendTestSystemNotification(): Promise<void>;
+  /** Cleanly stop any active run and exit the desktop process. */
+  quitApp(): Promise<void>;
   validate(ir: IrDoc): Promise<Problem[]>;
 
   listWindows(): Promise<WindowInfo[]>;
