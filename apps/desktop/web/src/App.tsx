@@ -181,7 +181,7 @@ export function App() {
         </div>
       </div>
       {toast && (
-        <div className={cn('fixed bottom-6 left-1/2 z-[60] -translate-x-1/2 rounded-lg border px-4 py-2 shadow-xl', toast.tone === 'error' ? 'border-red-500/60 bg-red-950 text-red-100' : 'border-line bg-raised text-ink')}>{toast.text}</div>
+        <div className={cn('fixed bottom-6 left-1/2 z-[60] -translate-x-1/2 rounded-lg border px-4 py-2 shadow-xl', toast.tone === 'error' ? 'border-danger/60 bg-danger text-white' : 'border-line bg-raised text-ink')}>{toast.text}</div>
       )}
       <DialogHost />
       <ImagePreviewHost />

@@ -62,7 +62,7 @@ export function ContextMenu({ at, items, onClose }: { at: MenuState; items: Menu
           disabled={item.disabled}
           className={cn(
             'flex h-7 w-full items-center rounded px-2 text-left text-xs hover:bg-raised disabled:pointer-events-none disabled:opacity-40',
-            item.danger ? 'text-red-400' : 'text-ink',
+            item.danger ? 'text-danger' : 'text-ink',
           )}
           onClick={() => {
             onClose();

@@ -26,7 +26,7 @@ export function PermissionGate({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex h-full items-center justify-center p-8">
       <div className="w-[460px] rounded-xl border border-line bg-panel p-6">
-        <div className="mb-3 flex items-center gap-2 text-base font-semibold text-amber-300">
+        <div className="mb-3 flex items-center gap-2 text-base font-semibold text-warn">
           <ShieldAlert size={18} /> 需要系统权限
         </div>
         <p className="text-mute">LiverGuard 需要下列权限才能截图和模拟点击。授权对象是 <b className="text-ink">{info.owner}</b>，授权后会自动继续。</p>

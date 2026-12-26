@@ -1,12 +1,14 @@
 import { create } from 'zustand';
 import type { FramePacket, ProbeRow, ScriptSummary, WindowInfo } from '@/api';
 import { loadSizes, saveSizes, type PanelSizes } from '@/lib/layout';
+import { applyTheme, loadTheme, saveTheme, type Theme } from '@/lib/theme';
 
 export type LeftTab = 'scripts' | 'nodes' | 'targets';
 export type RightTab = 'inspector' | 'live';
 export type BottomTab = 'logs' | 'problems' | 'probe';
 
 interface UiState extends PanelSizes {
+  theme: Theme;
   leftTab: LeftTab;
   rightTab: RightTab;
   bottomTab: BottomTab;
@@ -23,7 +25,8 @@ interface UiState extends PanelSizes {
   surfaceAttention: boolean;
   busy: string | null;
   toast: { id: number; text: string; tone: 'info' | 'error' } | null;
-  set: (patch: Partial<Omit<UiState, 'set' | 'notify' | 'setSize'>>) => void;
+  set: (patch: Partial<Omit<UiState, 'set' | 'notify' | 'setSize' | 'setTheme'>>) => void;
+  setTheme: (theme: Theme) => void;
   /** Resize a panel; `persist` writes the layout (done once, when a drag ends). */
   setSize: (key: keyof PanelSizes, value: number, persist?: boolean) => void;
   notify: (text: string, tone?: 'info' | 'error') => void;
@@ -33,6 +36,7 @@ let toastId = 0;
 
 export const useUi = create<UiState>()((set, get) => ({
   ...loadSizes(),
+  theme: loadTheme(),
   leftTab: 'scripts',
   rightTab: 'inspector',
   bottomTab: 'logs',
@@ -47,6 +51,11 @@ export const useUi = create<UiState>()((set, get) => ({
   busy: null,
   toast: null,
   set: (patch) => set(patch),
+  setTheme: (theme) => {
+    applyTheme(theme);
+    saveTheme(theme);
+    set({ theme });
+  },
   setSize: (key, value, persist = false) => {
     set({ [key]: value } as Pick<PanelSizes, typeof key>);
     if (persist) {

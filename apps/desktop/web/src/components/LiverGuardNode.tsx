@@ -30,7 +30,7 @@ function LiverGuardNodeView({ id, data, selected }: NodeProps<LiverGuardNodeType
         state === 'failed' && 'border-red-500',
       )}
     >
-      <div className="relative flex h-8 items-center gap-1.5 rounded-t-[7px] px-2.5 text-white">
+      <div className="relative flex h-8 items-center gap-1.5 rounded-t-[7px] px-2.5 text-ink">
         {/* Nodes without output rows (end) take their input here. */}
         {data.kind !== 'start' && handles.length === 0 && <Handle type="target" position={Position.Left} style={{ top: HEADER_IN_TOP }} className="liverguard-handle-in" />}
         <Icon size={14} />
@@ -50,7 +50,7 @@ function LiverGuardNodeView({ id, data, selected }: NodeProps<LiverGuardNodeType
         <div key={h.id} className="relative flex h-6 items-center justify-end border-t border-line/60 pr-4 pl-2.5 text-[11px]">
           {/* The input shares the first output's row, so a straight chain is a straight line. */}
           {i === 0 && data.kind !== 'start' && <Handle type="target" position={Position.Left} className="liverguard-handle-in" />}
-          <span className={h.tone === 'fail' ? 'text-red-300' : 'text-emerald-300'}>{h.label}</span>
+          <span className={h.tone === 'fail' ? 'text-danger' : 'text-ok'}>{h.label}</span>
           <Handle type="source" position={Position.Right} id={h.id} className={h.tone === 'fail' ? 'liverguard-handle-fail' : 'liverguard-handle-ok'} />
         </div>
       ))}

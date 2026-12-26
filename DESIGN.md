@@ -75,15 +75,16 @@ crates/liverguard-cli    ── 与桌面应用共用同一套核心的命令行
   - 由设置页（「后台运行」分区，保存在 `settings.json` 的 `app` 字段）控制：
     - `hideOnRun`（默认关闭）：开启后运行/循环开始时自动隐藏主窗口到托盘（并在首帧前等待约 120ms 避开合成残影）；
     - `closeToTray`（默认开启）：点击窗口关闭按钮时隐藏到托盘而不退出，真正退出走托盘菜单或系统退出（运行中或有未保存修改时唤起主窗口确认，确认后先停止脚本等待落盘再退出）；
-    - `systemNotify`（默认开启）：运行完成或失败时由 Rust 侧发送操作系统级原生横幅通知（手动停止不发），**不会自动恢复隐藏的主窗口**；macOS 打包应用走原生 `UNUserNotificationCenter`（带前台横幅 Delegate 与真实权限检查/请求），无 `.app` 包的开发模式自动降级走 `osascript`；Windows 走 `tauri-plugin-notification`；
-    - `preventSleep`（默认开启）：运行线程通过 RAII `KeepAwakeGuard` 阻止系统/显示器空闲休眠（macOS 同时通过 `NSProcessInfo` 关闭 App Nap，Windows 通过 `SetThreadExecutionState`）；CLI 的 `liverguard run` 也复用同一守卫。
+    - `systemNotify`（默认开启，设置页不展示开关）：运行完成或失败时由 Rust 侧发送操作系统级原生横幅通知（手动停止不发），**不会自动恢复隐藏的主窗口**；macOS 打包应用走原生 `UNUserNotificationCenter`（带前台横幅 Delegate 与真实权限检查/请求），无 `.app` 包的开发模式自动降级走 `osascript`；Windows 走 `tauri-plugin-notification`；
+    - `preventSleep`（默认开启，设置页不展示开关）：运行线程通过 RAII `KeepAwakeGuard` 阻止系统/显示器空闲休眠（macOS 同时通过 `NSProcessInfo` 关闭 App Nap，Windows 通过 `SetThreadExecutionState`）；CLI 的 `liverguard run` 也复用同一守卫。
   - 驱动层 `ensure_input_target` 在激活目标窗口后若检测到输入点被遮挡，会最多轮询等待 250ms（每 25ms 重检）以避开异步窗口层级切换导致的自遮挡误报。
-- **应用内更新**：`tauri-plugin-updater`（检查与下载安装，强制校验 `plugins.updater.pubkey`）和 `tauri-plugin-process`（重启）在 `lib.rs` 注册，权限是 `updater:default` 与 `process:allow-restart`。前端经 `Backend.checkUpdate` / `installUpdate`（`src/api/tauri.ts` 直接调用插件）和 `store/update.ts` 的状态机驱动顶栏的 `UpdateButton`，不经过 `commands.rs`。两个插件跨平台，没有平台分支。
+- **应用内更新**：`tauri-plugin-updater`（检查与下载安装，强制校验 `plugins.updater.pubkey`）和 `tauri-plugin-process`（重启）在 `lib.rs` 注册，权限是 `updater:default` 与 `process:allow-restart`。前端经 `Backend.checkUpdate` / `installUpdate`（`src/api/tauri.ts` 直接调用插件）和 `store/update.ts` 的状态机驱动顶栏的 `UpdateButton`（仅在检测到新版本时显示）与设置弹窗中的「检查更新」入口，不经过 `commands.rs`。两个插件跨平台，没有平台分支。
 - 耗时命令都不在主线程执行。
 
 ## 前端
 
 - 画布使用 `@xyflow/react`，状态在 Zustand 的 `editor` store；撤销/重做、脏标记、保存、关闭拦截都在 store 与 `App.tsx` 里，图操作（加点、连线规则、整理）是纯函数，有单元测试。
+- **主题切换**：支持深色（默认）与浅色两套配色，通过 `html[data-theme]` 切换 CSS 变量，保存在 `localStorage`，在「设置 → 外观」中即时切换。
 - **整理布局**：用 `elkjs`（ELK 的 layered 算法，0.12.1，许可 EPL-2.0 OR GPL-3.0）替换了原来的 dagre。节点卡片的高度和每个输出口（handle）的高度是固定的（`ir/nodeBox.ts`，`LiverGuardNode.tsx` 用同一组数字：头 32、目标缩略图行 44、每个输出行 24），所以布局能把每个输出口作为固定位置的端口交给 ELK：分支按输出口顺序排布，只有一个后继的连线被放成一条直线；输入口画在第一个输出行上（结束节点没有输出行，输入口在头部），这样一串节点首尾对齐。环（循环、重试）按从开始节点深度优先断开，不连通的节点分开摆放，整理后画布自动适应视图。ELK 是异步的，首次整理时才加载它（约 1.4MB，gzip 后约 450KB 的独立分块）。连线仍由 React Flow 的 smoothstep 画，不用 ELK 算出的折线，所以回边（回到前面节点的连线）会斜穿画面，不会绕开其他节点。
 - 前端命令层 `src/api/`：`tauri.ts`（真实后端）与 `mock.ts`（浏览器里的模拟）实现同一个 `Backend` 接口，`pnpm dev` 不需要桌面壳也能开发界面。
 - Tauri 命令是手写类型（`src/api/types.ts`），没有用 `tauri-specta`：它面向 Tauri v1，这里只有二十来个命令，手写更省事。IR 本身的类型由 Rust 生成，不会漂移。

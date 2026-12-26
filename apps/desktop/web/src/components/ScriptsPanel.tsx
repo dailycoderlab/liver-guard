@@ -29,7 +29,7 @@ export function ScriptsPanel() {
             <li
               key={s.id}
               onClick={() => openScript(s.id)}
-              className={cn('group flex cursor-pointer items-center gap-1 rounded-md px-2 py-1.5', s.id === current ? 'bg-accent/20 text-white' : 'hover:bg-raised')}
+              className={cn('group flex cursor-pointer items-center gap-1 rounded-md px-2 py-1.5', s.id === current ? 'bg-accent/15 font-medium text-ink' : 'hover:bg-raised')}
             >
               <span className="min-w-0 flex-1 truncate">{s.name}</span>
               <button
@@ -63,7 +63,7 @@ export function ScriptsPanel() {
                 <Copy size={13} />
               </button>
               <button
-                className="hidden text-mute hover:text-red-400 group-hover:block"
+                className="hidden text-mute hover:text-danger group-hover:block"
                 title="删除"
                 onClick={(e) => {
                   e.stopPropagation();

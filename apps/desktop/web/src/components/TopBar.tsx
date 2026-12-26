@@ -29,7 +29,7 @@ export function TopBar() {
         {open && (
           <span className="max-w-64 truncate text-mute">
             {name}
-            {dirty && <span className="ml-1 text-amber-300" title="有未保存的修改">●</span>}
+            {dirty && <span className="ml-1 text-warn" title="有未保存的修改">●</span>}
           </span>
         )}
       </div>
@@ -44,7 +44,7 @@ export function TopBar() {
         <LayoutGrid size={15} /> 整理
       </Button>
 
-      <Button variant="ghost" onClick={() => setSettingsOpen(true)} title="设置（后台运行、系统通知、Webhook 告警）">
+      <Button variant="ghost" onClick={() => setSettingsOpen(true)} title="设置（后台运行、外观、Webhook 告警）">
         <Settings size={15} />
         设置
       </Button>

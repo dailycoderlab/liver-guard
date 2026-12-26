@@ -221,7 +221,7 @@ export function LivePanel({ active }: { active: boolean }) {
     <div className="flex h-full flex-col">
       <div className="flex flex-col gap-2 border-b border-line p-3">
         <div className="text-xs text-mute" title="在顶部栏的「画面」里选择">
-          画面：<span className={surface ? 'text-ink' : 'text-amber-400'}>{surface ? surfaceLabel(surface, windows) : '未选择，请先在顶部栏选择'}</span>
+          画面：<span className={surface ? 'text-ink' : 'text-warn'}>{surface ? surfaceLabel(surface, windows) : '未选择，请先在顶部栏选择'}</span>
         </div>
         <div className="flex gap-1.5">
           {mode === 'idle' && (
@@ -248,7 +248,7 @@ export function LivePanel({ active }: { active: boolean }) {
         <Button disabled={mode === 'live'} title={mode === 'live' ? '先停止预览' : '用一张截图代替实时画面，在上面框选目标'} onClick={() => void uploadImage()}>
           <ImageUp size={14} /> 上传图片标注
         </Button>
-        {error && <div className="text-xs text-red-400">{error}</div>}
+        {error && <div className="text-xs text-danger">{error}</div>}
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto p-3">
@@ -280,7 +280,7 @@ export function LivePanel({ active }: { active: boolean }) {
           {mode === 'idle' && !frame && <div className="absolute inset-0 flex items-center justify-center text-mute">点击「开始预览」或上传图片</div>}
         </div>
         {mode === 'frozen' && source === 'image' && frame && (
-          <p className="mt-2 text-xs text-amber-400">
+          <p className="mt-2 text-xs text-warn">
             已载入上传的图片（{frame.w}×{frame.h}）。请上传整个屏幕或整个窗口的完整截图，不要先裁剪：匹配按画面宽度归一化，分辨率可以和运行时不同，但取景范围要一致。
           </p>
         )}

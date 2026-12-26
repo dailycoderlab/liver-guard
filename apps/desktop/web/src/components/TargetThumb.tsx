@@ -14,7 +14,7 @@ export function TargetThumb({ name, className, zoomable }: { name: string; class
   const sha = target?.type === 'template' ? target.asset : undefined;
   const url = useAssetUrl(sha);
   const box = cn('flex shrink-0 items-center justify-center overflow-hidden rounded border border-line bg-canvas', className ?? 'h-7 w-10');
-  if (!target) return <span className={cn(box, 'text-red-400')} title={`目标 "${name}" 不存在`}><ImageOff size={14} /></span>;
+  if (!target) return <span className={cn(box, 'text-danger')} title={`目标 "${name}" 不存在`}><ImageOff size={14} /></span>;
   if (target.type === 'point') return <span className={cn(box, 'text-mute')} title={name}><Crosshair size={14} /></span>;
   if (!url) return <span className={box} />;
   return (

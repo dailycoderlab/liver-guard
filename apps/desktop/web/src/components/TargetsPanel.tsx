@@ -50,7 +50,7 @@ export function TargetsPanel() {
                   <TargetThumb name={name} className="h-9 w-12" zoomable />
                   <div className="min-w-0 flex-1">
                     <div className="truncate">{name}</div>
-                    <div className={cn('text-[11px]', used ? 'text-mute' : 'text-amber-400')}>{used ? `被 ${used} 个节点使用` : '未被使用'}</div>
+                    <div className={cn('text-[11px]', used ? 'text-mute' : 'text-warn')}>{used ? `被 ${used} 个节点使用` : '未被使用'}</div>
                   </div>
                   {target.type === 'template' && (
                     <button
@@ -76,7 +76,7 @@ export function TargetsPanel() {
                     <Pencil size={13} />
                   </button>
                   <button
-                    className="hidden text-mute hover:text-red-400 group-hover:block"
+                    className="hidden text-mute hover:text-danger group-hover:block"
                     title="删除"
                     onClick={async (e) => {
                       e.stopPropagation();

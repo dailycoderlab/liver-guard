@@ -1,15 +1,33 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { Bell, Eye, EyeOff, MonitorCog, Send, X } from 'lucide-react';
+import { ArrowUpCircle, Bell, Eye, EyeOff, Loader2, MonitorCog, Moon, Palette, Send, Sun, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { backend } from '@/api';
 import type { AppConfig, NotifyChannel, NotifyConfig } from '@/api/types';
 import { cn } from '@/lib/cn';
+import type { Theme } from '@/lib/theme';
 import { guarded } from '@/store/actions';
 import { useUi } from '@/store/ui';
+import { updatableVersion, useUpdate } from '@/store/update';
+import { triggerUpdateFlow } from './UpdateButton';
 import { Button, Field, Input, Select } from './ui';
 
-type SettingsTab = 'background' | 'webhook';
+type SettingsTab = 'background' | 'appearance' | 'webhook';
 type TestState = { kind: 'idle' } | { kind: 'sending' } | { kind: 'ok' } | { kind: 'error'; text: string };
+
+const THEMES: { id: Theme; label: string; hint: string; swatch: { bg: string; panel: string; ink: string; accent: string } }[] = [
+  {
+    id: 'dark',
+    label: '深色',
+    hint: '低亮度深色界面，适合暗光环境或长时间挂机观察。',
+    swatch: { bg: '#0e1117', panel: '#151a23', ink: '#e6eaf2', accent: '#4c8dff' },
+  },
+  {
+    id: 'light',
+    label: '浅色',
+    hint: '清爽明亮的白色界面，适合日常办公或明亮环境。',
+    swatch: { bg: '#f4f6f9', panel: '#ffffff', ink: '#111827', accent: '#2563eb' },
+  },
+];
 
 const DEFAULT_APP: AppConfig = {
   hideOnRun: false,
@@ -79,6 +97,11 @@ export function SettingsDialog({
   onNotifySaved?: (config: NotifyConfig) => void;
 }) {
   const [tab, setTab] = useState<SettingsTab>('background');
+  const theme = useUi((s) => s.theme);
+  const setTheme = useUi((s) => s.setTheme);
+  const updateState = useUpdate((s) => s.state);
+  const foundUpdate = updatableVersion(updateState);
+  const updateBusy = updateState.phase === 'checking' || updateState.phase === 'installing';
 
   // Background & OS notification settings
   const [appConfig, setAppConfig] = useState<AppConfig>(DEFAULT_APP);
@@ -124,7 +147,7 @@ export function SettingsDialog({
     setAppSaving(true);
     setAppError(null);
     try {
-      await backend.saveAppConfig(appConfig);
+      await backend.saveAppConfig({ ...appConfig, systemNotify: true, preventSleep: true });
       useUi.getState().notify('后台运行设置已保存');
       onOpenChange(false);
     } catch (e) {
@@ -205,6 +228,17 @@ export function SettingsDialog({
               </button>
               <button
                 type="button"
+                onClick={() => setTab('appearance')}
+                className={cn(
+                  'flex items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs transition-colors',
+                  tab === 'appearance' ? 'bg-raised font-medium text-ink' : 'text-mute hover:bg-raised/50 hover:text-ink',
+                )}
+              >
+                <Palette size={14} />
+                <span>外观</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setTab('webhook')}
                 className={cn(
                   'flex items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs transition-colors',
@@ -214,6 +248,34 @@ export function SettingsDialog({
                 <Bell size={14} />
                 <span>Webhook 告警</span>
               </button>
+              {backend.native && (
+                <div className="mt-auto border-t border-line pt-2">
+                  <button
+                    type="button"
+                    disabled={updateBusy}
+                    onClick={() => void triggerUpdateFlow({ onBeforeConfirm: () => onOpenChange(false) })}
+                    className={cn(
+                      'flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs transition-colors disabled:opacity-50',
+                      foundUpdate ? 'text-ok hover:bg-raised/50' : 'text-mute hover:bg-raised/50 hover:text-ink',
+                    )}
+                  >
+                    {updateBusy ? (
+                      <Loader2 size={14} className="shrink-0 animate-spin" />
+                    ) : (
+                      <ArrowUpCircle size={14} className="shrink-0" />
+                    )}
+                    <span className="truncate">
+                      {updateState.phase === 'installing'
+                        ? '正在安装…'
+                        : updateState.phase === 'checking'
+                          ? '检查中…'
+                          : foundUpdate
+                            ? `更新 ${foundUpdate.version}`
+                            : '检查更新'}
+                    </span>
+                  </button>
+                </div>
+              )}
             </nav>
 
             {tab === 'background' ? (
@@ -235,23 +297,11 @@ export function SettingsDialog({
                     checked={appConfig.closeToTray}
                     onChange={(closeToTray) => patchApp({ closeToTray })}
                   />
-                  <ToggleRow
-                    label="运行结束后发送系统通知"
-                    hint="脚本运行完成或失败后，通过操作系统右上角横幅提醒，不会自动弹出主窗口；手动停止时不发送。"
-                    checked={appConfig.systemNotify}
-                    onChange={(systemNotify) => patchApp({ systemNotify })}
-                  />
-                  <ToggleRow
-                    label="运行时阻止系统休眠与息屏"
-                    hint="长时间挂机时防止电脑自动息屏、休眠或被系统降频（macOS App Nap），运行结束后自动恢复。"
-                    checked={appConfig.preventSleep}
-                    onChange={(preventSleep) => patchApp({ preventSleep })}
-                  />
                 </div>
 
-                {sysTest.kind === 'ok' && <p className="mt-3 text-xs text-emerald-400">已发送测试系统通知，请留意屏幕右上角提示。</p>}
-                {sysTest.kind === 'error' && <p className="mt-3 break-all text-xs text-red-400">发送失败：{sysTest.text}</p>}
-                {appError && <p className="mt-3 break-all text-xs text-red-400">{appError}</p>}
+                {sysTest.kind === 'ok' && <p className="mt-3 text-xs text-ok">已发送测试系统通知，请留意屏幕右上角提示。</p>}
+                {sysTest.kind === 'error' && <p className="mt-3 break-all text-xs text-danger">发送失败：{sysTest.text}</p>}
+                {appError && <p className="mt-3 break-all text-xs text-danger">{appError}</p>}
 
                 <div className="mt-auto flex items-center justify-between gap-2 pt-4">
                   <Button onClick={sendTestSystem} disabled={!appLoaded || sysTest.kind === 'sending'} title="发送一条系统级横幅测试消息，首次使用可触发系统授权">
@@ -263,6 +313,53 @@ export function SettingsDialog({
                       保存
                     </Button>
                   </div>
+                </div>
+              </div>
+            ) : tab === 'appearance' ? (
+              <div className="flex min-w-0 flex-1 flex-col p-4">
+                <p className="mb-3 text-[11px] leading-5 text-mute">选择界面的配色主题，切换后立即生效并保存在本机。</p>
+
+                <div className="grid grid-cols-2 gap-3">
+                  {THEMES.map((item) => {
+                    const active = theme === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setTheme(item.id)}
+                        className={cn(
+                          'flex flex-col gap-2.5 rounded-lg border p-3 text-left transition-colors',
+                          active ? 'border-accent bg-accent/10' : 'border-line/70 bg-canvas/50 hover:border-line',
+                        )}
+                      >
+                        <div
+                          className="flex h-16 w-full overflow-hidden rounded-md border border-line/80"
+                          style={{ background: item.swatch.bg }}
+                        >
+                          <div className="w-7 border-r border-black/10 p-1.5" style={{ background: item.swatch.panel }}>
+                            <div className="h-1.5 w-full rounded-sm opacity-40" style={{ background: item.swatch.ink }} />
+                            <div className="mt-1.5 h-1.5 w-3/4 rounded-sm" style={{ background: item.swatch.accent }} />
+                          </div>
+                          <div className="flex flex-1 flex-col justify-center gap-1.5 p-2">
+                            <div className="h-2.5 w-12 rounded-sm" style={{ background: item.swatch.panel, border: `1px solid ${item.swatch.accent}` }} />
+                            <div className="h-2 w-16 rounded-sm opacity-25" style={{ background: item.swatch.ink }} />
+                          </div>
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-1.5 text-xs font-medium text-ink">
+                            {item.id === 'dark' ? <Moon size={13} /> : <Sun size={13} />}
+                            <span>{item.label}</span>
+                          </div>
+                          <div className="mt-0.5 text-[11px] leading-4 text-mute">{item.hint}</div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="mt-auto flex justify-end pt-4">
+                  <Button onClick={() => onOpenChange(false)}>关闭</Button>
                 </div>
               </div>
             ) : (
@@ -301,9 +398,9 @@ export function SettingsDialog({
                   )}
                 </div>
 
-                {webhookTest.kind === 'ok' && <p className="mt-3 text-xs text-emerald-400">测试消息已发出，请到群里确认收到。</p>}
-                {webhookTest.kind === 'error' && <p className="mt-3 break-all text-xs text-red-400">发送失败：{webhookTest.text}</p>}
-                {notifyError && <p className="mt-3 break-all text-xs text-red-400">{notifyError}</p>}
+                {webhookTest.kind === 'ok' && <p className="mt-3 text-xs text-ok">测试消息已发出，请到群里确认收到。</p>}
+                {webhookTest.kind === 'error' && <p className="mt-3 break-all text-xs text-danger">发送失败：{webhookTest.text}</p>}
+                {notifyError && <p className="mt-3 break-all text-xs text-danger">{notifyError}</p>}
 
                 <div className="mt-auto flex items-center justify-between gap-2 pt-4">
                   <Button onClick={sendTestWebhook} disabled={!notifyLoaded || !notifyConfig.url.trim() || webhookTest.kind === 'sending'} title="用当前填写的内容发一条测试消息（不需要先保存）">
