@@ -5,6 +5,7 @@
 #   source /tmp/ocvenv.sh
 
 WEB := apps/desktop/web
+LIVERGUARD_API_BASE_URL ?= http://127.0.0.1:8080
 
 .PHONY: dev-web dev-desktop check check-web check-rust fmt fmt-check build-web build-desktop
 
@@ -13,7 +14,7 @@ dev-web:
 	pnpm --dir $(WEB) dev
 
 dev-desktop: require-opencv
-	cd apps/desktop && ./web/node_modules/.bin/tauri dev
+	cd apps/desktop && LIVERGUARD_API_BASE_URL=$(LIVERGUARD_API_BASE_URL) ./web/node_modules/.bin/tauri dev
 
 # What CI runs. The web build comes before the Rust checks because the Tauri crate embeds
 # apps/desktop/web/dist at compile time.

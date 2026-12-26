@@ -1,17 +1,18 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { ArrowUpCircle, Bell, Eye, EyeOff, Loader2, MonitorCog, Moon, Palette, Send, Sun, X } from 'lucide-react';
+import { ArrowUpCircle, Bell, Cloud, Copy, Eye, EyeOff, Loader2, LogIn, LogOut, MonitorCog, Moon, Palette, RefreshCw, Send, Sun, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { backend } from '@/api';
-import type { AppConfig, NotifyChannel, NotifyConfig } from '@/api/types';
+import type { AppConfig, MyShareItem, NotifyChannel, NotifyConfig } from '@/api/types';
 import { cn } from '@/lib/cn';
 import type { Theme } from '@/lib/theme';
 import { guarded } from '@/store/actions';
+import { useAuth } from '@/store/auth';
 import { useUi } from '@/store/ui';
 import { updatableVersion, useUpdate } from '@/store/update';
 import { triggerUpdateFlow } from './UpdateButton';
 import { Button, Field, Input, Select } from './ui';
 
-type SettingsTab = 'background' | 'appearance' | 'webhook';
+export type SettingsTab = 'background' | 'appearance' | 'webhook' | 'cloud';
 type TestState = { kind: 'idle' } | { kind: 'sending' } | { kind: 'ok' } | { kind: 'error'; text: string };
 
 const THEMES: { id: Theme; label: string; hint: string; swatch: { bg: string; panel: string; ink: string; accent: string } }[] = [
@@ -91,17 +92,22 @@ export function SettingsDialog({
   open,
   onOpenChange,
   onNotifySaved,
+  initialTab = 'background',
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onNotifySaved?: (config: NotifyConfig) => void;
+  initialTab?: SettingsTab;
 }) {
-  const [tab, setTab] = useState<SettingsTab>('background');
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
   const theme = useUi((s) => s.theme);
   const setTheme = useUi((s) => s.setTheme);
   const updateState = useUpdate((s) => s.state);
   const foundUpdate = updatableVersion(updateState);
   const updateBusy = updateState.phase === 'checking' || updateState.phase === 'installing';
+  const user = useAuth((s) => s.user);
+  const loggingIn = useAuth((s) => s.loggingIn);
+  const authError = useAuth((s) => s.error);
 
   // Background & OS notification settings
   const [appConfig, setAppConfig] = useState<AppConfig>(DEFAULT_APP);
@@ -118,8 +124,38 @@ export function SettingsDialog({
   const [notifySaving, setNotifySaving] = useState(false);
   const [notifyError, setNotifyError] = useState<string | null>(null);
 
+  // Account & my shares
+  const [cloudError, setCloudError] = useState<string | null>(null);
+  const [myShares, setMyShares] = useState<MyShareItem[]>([]);
+  const [sharesLoading, setSharesLoading] = useState(false);
+  const [deletingCode, setDeletingCode] = useState<string | null>(null);
+
+  const loadMyShares = async () => {
+    if (!useAuth.getState().user) {
+      setMyShares([]);
+      return;
+    }
+    setSharesLoading(true);
+    setCloudError(null);
+    try {
+      const list = await backend.shareListMine();
+      setMyShares(list);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (msg.includes('登录')) {
+        useAuth.getState().clearLocal();
+        setMyShares([]);
+      } else {
+        setCloudError(msg);
+      }
+    } finally {
+      setSharesLoading(false);
+    }
+  };
+
   useEffect(() => {
     if (!open) return;
+    setTab(initialTab);
     setAppLoaded(false);
     setAppError(null);
     setSysTest({ kind: 'idle' });
@@ -127,6 +163,7 @@ export function SettingsDialog({
     setReveal(false);
     setWebhookTest({ kind: 'idle' });
     setNotifyError(null);
+    setCloudError(null);
 
     void guarded(() => backend.getAppConfig()).then((value) => {
       setAppConfig(value ?? DEFAULT_APP);
@@ -136,7 +173,16 @@ export function SettingsDialog({
       setNotifyConfig(value ?? EMPTY_NOTIFY);
       setNotifyLoaded(true);
     });
-  }, [open]);
+  }, [open, initialTab]);
+
+  useEffect(() => {
+    if (!open || tab !== 'cloud') return;
+    if (user) {
+      void loadMyShares();
+    } else {
+      setMyShares([]);
+    }
+  }, [open, tab, user]);
 
   const patchApp = (next: Partial<AppConfig>) => {
     setAppConfig((c) => ({ ...c, ...next }));
@@ -201,6 +247,20 @@ export function SettingsDialog({
     }
   };
 
+  const revokeShare = async (code: string) => {
+    setDeletingCode(code);
+    setCloudError(null);
+    try {
+      await backend.shareDelete(code);
+      setMyShares((list) => list.filter((item) => item.code !== code));
+      useUi.getState().notify(`已撤回分享 LG-${code}`);
+    } catch (e) {
+      setCloudError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setDeletingCode(null);
+    }
+  };
+
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
@@ -247,6 +307,17 @@ export function SettingsDialog({
               >
                 <Bell size={14} />
                 <span>Webhook 告警</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('cloud')}
+                className={cn(
+                  'flex items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs transition-colors',
+                  tab === 'cloud' ? 'bg-raised font-medium text-ink' : 'text-mute hover:bg-raised/50 hover:text-ink',
+                )}
+              >
+                <Cloud size={14} />
+                <span>在线服务</span>
               </button>
               {backend.native && (
                 <div className="mt-auto border-t border-line pt-2">
@@ -362,7 +433,7 @@ export function SettingsDialog({
                   <Button onClick={() => onOpenChange(false)}>关闭</Button>
                 </div>
               </div>
-            ) : (
+            ) : tab === 'webhook' ? (
               <div className="flex min-w-0 flex-1 flex-col p-4">
                 <p className="mb-3 text-[11px] leading-5 text-mute">
                   填写 Webhook 地址即开启告警，清空即关闭。脚本因未处理的失败中止时向群机器人发消息；循环执行（多于一轮）全部成功时发一条完成通知。仅保存在本机，不会随脚本导出。
@@ -412,6 +483,111 @@ export function SettingsDialog({
                       保存
                     </Button>
                   </div>
+                </div>
+              </div>
+            ) : (
+              <div className="flex min-w-0 flex-1 flex-col p-4">
+                <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-line bg-canvas/70 px-3 py-2.5">
+                  {user ? (
+                    <>
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        {user.avatarUrl ? (
+                          <img src={user.avatarUrl} alt={user.displayName || user.username} className="h-8 w-8 shrink-0 rounded-full object-cover" />
+                        ) : (
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent/20 text-xs font-semibold text-accent">
+                            {(user.displayName || user.username || '?').slice(0, 1).toUpperCase()}
+                          </span>
+                        )}
+                        <div className="min-w-0">
+                          <div className="truncate text-xs font-semibold text-ink">{user.displayName || user.username}</div>
+                          <div className="truncate text-[11px] text-mute">@{user.username}{user.email ? ` · ${user.email}` : ''}</div>
+                        </div>
+                      </div>
+                      <Button onClick={() => void useAuth.getState().logout()}>
+                        <LogOut size={13} /> 退出登录
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-ink">未登录账号</div>
+                        <div className="mt-0.5 text-[11px] text-mute">分享脚本与管理我的分享需要登录；导入他人脚本无需登录。</div>
+                      </div>
+                      <Button
+                        variant="primary"
+                        onClick={() => {
+                          if (loggingIn) useAuth.getState().cancelLogin();
+                          else void useAuth.getState().startLogin();
+                        }}
+                      >
+                        {loggingIn ? <Loader2 size={13} className="animate-spin" /> : <LogIn size={13} />}
+                        {loggingIn ? '等待登录…' : '登录账号'}
+                      </Button>
+                    </>
+                  )}
+                </div>
+                {authError && <p className="mb-2 break-all text-xs text-danger">{authError}</p>}
+                {cloudError && <p className="mb-2 break-all text-xs text-danger">{cloudError}</p>}
+
+                <div className="mt-1 flex min-h-0 flex-1 flex-col">
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-xs font-medium text-ink">我的分享（{myShares.length}）</span>
+                    {user && (
+                      <Button variant="ghost" disabled={sharesLoading} onClick={() => void loadMyShares()} title="刷新列表">
+                        <RefreshCw size={12} className={sharesLoading ? 'animate-spin' : ''} /> 刷新
+                      </Button>
+                    )}
+                  </div>
+                  {!user ? (
+                    <p className="text-[11px] text-mute">登录后可查看并管理你在任意设备上发出的脚本分享。</p>
+                  ) : sharesLoading && myShares.length === 0 ? (
+                    <p className="flex items-center gap-1.5 text-[11px] text-mute">
+                      <Loader2 size={12} className="animate-spin" /> 加载分享列表…
+                    </p>
+                  ) : myShares.length === 0 ? (
+                    <p className="text-[11px] text-mute">暂无分享记录。在左侧脚本列表点击分享图标即可生成分享码。</p>
+                  ) : (
+                    <ul className="flex max-h-60 flex-col gap-1.5 overflow-y-auto pr-1">
+                      {myShares.map((item) => (
+                        <li
+                          key={item.code}
+                          className="flex items-center justify-between gap-2 rounded-md border border-line/70 bg-canvas/60 px-2.5 py-1.5 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate font-medium text-ink">{item.title}</span>
+                              {item.expired && <span className="shrink-0 rounded bg-danger/15 px-1 text-[10px] text-danger">已过期</span>}
+                            </div>
+                            <div className="font-mono text-[11px] text-mute">
+                              LG-{item.code} · 导入 {item.downloadCount} 次
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1">
+                            <Button
+                              title="复制分享码"
+                              onClick={() => {
+                                void navigator.clipboard.writeText(`LG-${item.code}`);
+                                useUi.getState().notify(`已复制分享码 LG-${item.code}`);
+                              }}
+                            >
+                              <Copy size={12} />
+                            </Button>
+                            <Button
+                              title="撤回分享"
+                              disabled={deletingCode === item.code}
+                              onClick={() => void revokeShare(item.code)}
+                            >
+                              {deletingCode === item.code ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} className="text-danger" />}
+                            </Button>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <div className="mt-3 flex justify-end">
+                  <Button onClick={() => onOpenChange(false)}>关闭</Button>
                 </div>
               </div>
             )}

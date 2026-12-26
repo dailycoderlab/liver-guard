@@ -20,6 +20,7 @@ liverguard-vision.workspace = true
 liverguard-engine.workspace = true
 liverguard-store.workspace = true
 liverguard-notify.workspace = true
+liverguard-cloud.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true

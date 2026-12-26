@@ -9,10 +9,16 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use liverguard_cloud::{
+    CreateShareInput, LoginPollResult, LoginSession, MyShareItem, ShareClient, SharePreview,
+    ShareReceipt,
+};
 use liverguard_engine::{Driver, DriverError, EventSink, ProbeRow, RunEvent, RunResult, RunState};
 use liverguard_ir::{Bounds, IrDoc, Problem, Rect, Target};
 use liverguard_notify::NotifyConfig;
-use liverguard_store::{AppConfig, LocalStore, ScriptRecord, ScriptSummary};
+use liverguard_store::{
+    effective_api_base_url, AppConfig, AuthUser, LocalStore, ScriptRecord, ScriptSummary,
+};
 use liverguard_vision::detect::{detect_candidates as detect, DetectOptions, PixelBox};
 use liverguard_vision::{author, AssetStore, Frame};
 use opencv::core::Mat;
@@ -329,6 +335,114 @@ pub fn save_app_config(state: State<'_, AppState>, config: AppConfig) -> CmdResu
     let mut settings = state.store.load_settings().map_err(err)?;
     settings.app = config;
     state.store.save_settings(&settings).map_err(err)
+}
+
+fn cloud_client() -> CmdResult<ShareClient> {
+    ShareClient::new(effective_api_base_url()).map_err(err)
+}
+
+#[tauri::command]
+pub fn auth_get_user(state: State<'_, AppState>) -> CmdResult<Option<AuthUser>> {
+    Ok(state.store.load_auth().map_err(err)?.map(|s| s.user))
+}
+
+#[tauri::command]
+pub async fn auth_refresh_me(state: State<'_, AppState>) -> CmdResult<Option<AuthUser>> {
+    let store = state.store.clone();
+    blocking(move || {
+        let client = cloud_client()?;
+        client.refresh_me(&store).map_err(err)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn auth_start_login() -> CmdResult<LoginSession> {
+    blocking(move || {
+        let client = cloud_client()?;
+        let session = client.start_login_session().map_err(err)?;
+        platform::open_external_url(&session.login_url)?;
+        Ok(session)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn auth_poll_login(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> CmdResult<LoginPollResult> {
+    let store = state.store.clone();
+    blocking(move || {
+        let client = cloud_client()?;
+        client.poll_login_session(&store, &session_id).map_err(err)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn auth_logout(state: State<'_, AppState>) -> CmdResult<()> {
+    let store = state.store.clone();
+    blocking(move || {
+        let client = cloud_client()?;
+        client.logout(&store).map_err(err)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn share_create(
+    state: State<'_, AppState>,
+    mut input: CreateShareInput,
+) -> CmdResult<ShareReceipt> {
+    if input.os_hint.trim().is_empty() {
+        input.os_hint = std::env::consts::OS.to_string();
+    }
+    let store = state.store.clone();
+    blocking(move || {
+        let client = cloud_client()?;
+        client.create_share(&store, input).map_err(err)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn share_preview(input: String) -> CmdResult<SharePreview> {
+    blocking(move || {
+        let client = cloud_client()?;
+        client.preview_share(&input).map_err(err)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn share_import(state: State<'_, AppState>, input: String) -> CmdResult<ScriptRecord> {
+    let store = state.store.clone();
+    blocking(move || {
+        let client = cloud_client()?;
+        client.import_share(&store, &input).map_err(err)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn share_list_mine(state: State<'_, AppState>) -> CmdResult<Vec<MyShareItem>> {
+    let store = state.store.clone();
+    blocking(move || {
+        let client = cloud_client()?;
+        client.list_my_shares(&store).map_err(err)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn share_delete(state: State<'_, AppState>, code: String) -> CmdResult<()> {
+    let store = state.store.clone();
+    blocking(move || {
+        let client = cloud_client()?;
+        client.delete_share(&store, &code).map_err(err)
+    })
+    .await
 }
 
 #[tauri::command]

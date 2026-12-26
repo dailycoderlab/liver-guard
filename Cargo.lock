@@ -2259,10 +2259,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "liverguard-cloud"
+version = "0.2.1"
+dependencies = [
+ "hex",
+ "liverguard-ir",
+ "liverguard-store",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.21",
+ "ureq",
+]
+
+[[package]]
 name = "liverguard-desktop"
 version = "0.2.1"
 dependencies = [
  "anyhow",
+ "liverguard-cloud",
  "liverguard-driver-mac",
  "liverguard-driver-win",
  "liverguard-engine",

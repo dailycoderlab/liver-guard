@@ -130,6 +130,76 @@ export interface UpdateInfo {
   notes: string | null;
 }
 
+export interface AuthUser {
+  id: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string;
+  email: string;
+}
+
+export interface LoginSession {
+  sessionId: string;
+  loginUrl: string;
+  expiresInSeconds: number;
+}
+
+export interface LoginPollResult {
+  status: 'PENDING' | 'SUCCESS' | 'EXPIRED';
+  token: string | null;
+  user: AuthUser | null;
+}
+
+export interface CreateShareInput {
+  scriptId: string;
+  title: string;
+  description: string;
+  tags: string[];
+  osHint?: string;
+  resolutionHint?: string;
+  expireDays: number | null;
+}
+
+export interface ShareReceipt {
+  code: string;
+  shareUrl: string;
+  deepLink: string;
+  expiresAt: string | null;
+}
+
+export interface MyShareItem {
+  code: string;
+  title: string;
+  description: string;
+  tags: string[];
+  irVersion: number;
+  nodeCount: number;
+  targetCount: number;
+  downloadCount: number;
+  shareUrl: string;
+  deepLink: string;
+  createdAt: string;
+  expiresAt: string | null;
+  expired: boolean;
+}
+
+export interface SharePreview {
+  code: string;
+  title: string;
+  description: string;
+  tags: string[];
+  irVersion: number;
+  compatible: boolean;
+  nodeCount: number;
+  targetCount: number;
+  assetCount: number;
+  osHint: string;
+  resolutionHint: string;
+  downloadCount: number;
+  createdAt: string;
+  expiresAt: string | null;
+}
+
 export interface Backend {
   /** `true` when talking to the real Rust core, `false` for the in-browser stand-in. */
   readonly native: boolean;
@@ -153,6 +223,16 @@ export interface Backend {
   sendTestNotification(config: NotifyConfig): Promise<void>;
   getAppConfig(): Promise<AppConfig>;
   saveAppConfig(config: AppConfig): Promise<void>;
+  authGetUser(): Promise<AuthUser | null>;
+  authRefreshMe(): Promise<AuthUser | null>;
+  authStartLogin(): Promise<LoginSession>;
+  authPollLogin(sessionId: string): Promise<LoginPollResult>;
+  authLogout(): Promise<void>;
+  shareCreate(input: CreateShareInput): Promise<ShareReceipt>;
+  sharePreview(input: string): Promise<SharePreview>;
+  shareImport(input: string): Promise<ScriptRecord>;
+  shareListMine(): Promise<MyShareItem[]>;
+  shareDelete(code: string): Promise<void>;
   /** Send a test OS-level desktop notification (prompts for permission when needed). */
   sendTestSystemNotification(): Promise<void>;
   /** Cleanly stop any active run and exit the desktop process. */

@@ -5,8 +5,13 @@
 import { emptyDoc, type IrDoc, type Problem, type Target } from '@/ir/model';
 import type {
   AppConfig,
+  AuthUser,
   Backend,
+  CreateShareInput,
   FramePacket,
+  LoginPollResult,
+  LoginSession,
+  MyShareItem,
   NotifyConfig,
   PermissionInfo,
   ProbeRow,
@@ -16,6 +21,8 @@ import type {
   RunSummary,
   ScriptRecord,
   ScriptSummary,
+  SharePreview,
+  ShareReceipt,
   Surface,
   WindowInfo,
 } from './types';
@@ -24,6 +31,9 @@ const STORE_KEY = 'liverguard.mock.scripts';
 const RUNS_KEY = 'liverguard.mock.runs';
 const NOTIFY_KEY = 'liverguard.mock.notify';
 const APP_KEY = 'liverguard.mock.app';
+const SHARES_KEY = 'liverguard.mock.shares';
+const AUTH_KEY = 'liverguard.mock.auth';
+const MOCK_DEFAULT_API = 'http://127.0.0.1:8080';
 const SCENE = { w: 960, h: 600 };
 const DEFAULT_APP_CONFIG: AppConfig = {
   hideOnRun: false,
@@ -276,6 +286,95 @@ export const mockBackend: Backend = {
   },
   async saveAppConfig(config) {
     localStorage.setItem(APP_KEY, JSON.stringify(config));
+  },
+  async authGetUser(): Promise<AuthUser | null> {
+    return load<AuthUser | null>(AUTH_KEY, null);
+  },
+  async authRefreshMe(): Promise<AuthUser | null> {
+    return load<AuthUser | null>(AUTH_KEY, null);
+  },
+  async authStartLogin(): Promise<LoginSession> {
+    const sessionId = newId();
+    return {
+      sessionId,
+      loginUrl: `${MOCK_DEFAULT_API}/api/v1/auth/authorize?sessionId=${sessionId}`,
+      expiresInSeconds: 300,
+    };
+  },
+  async authPollLogin(_sessionId: string): Promise<LoginPollResult> {
+    await sleep(300);
+    const user: AuthUser = {
+      id: '2136766549354479616',
+      username: 'demo',
+      displayName: '演示用户',
+      avatarUrl: '',
+      email: 'demo@example.com',
+    };
+    localStorage.setItem(AUTH_KEY, JSON.stringify(user));
+    return { status: 'SUCCESS', token: newId(), user };
+  },
+  async authLogout(): Promise<void> {
+    localStorage.removeItem(AUTH_KEY);
+  },
+  async shareCreate(input: CreateShareInput): Promise<ShareReceipt> {
+    if (!load<AuthUser | null>(AUTH_KEY, null)) throw new Error('请先登录账号');
+    const found = scripts().find((s) => s.id === input.scriptId);
+    if (!found) throw new Error('脚本不存在');
+    await sleep(250);
+    const code = Math.random().toString(36).slice(2, 10).toUpperCase();
+    const item: MyShareItem = {
+      code,
+      title: input.title.trim() || found.name,
+      description: input.description.trim(),
+      tags: input.tags,
+      irVersion: 3,
+      nodeCount: found.ir.flow.nodes.length,
+      targetCount: Object.keys(found.ir.targets).length,
+      downloadCount: 0,
+      shareUrl: `${MOCK_DEFAULT_API}/s/${code}`,
+      deepLink: `liverguard://import/${code}`,
+      createdAt: new Date().toISOString(),
+      expiresAt: input.expireDays ? new Date(Date.now() + input.expireDays * 86_400_000).toISOString() : null,
+      expired: false,
+    };
+    const list = load<MyShareItem[]>(SHARES_KEY, []);
+    localStorage.setItem(SHARES_KEY, JSON.stringify([item, ...list]));
+    return { code: item.code, shareUrl: item.shareUrl, deepLink: item.deepLink, expiresAt: item.expiresAt };
+  },
+  async sharePreview(input: string): Promise<SharePreview> {
+    const code = input.trim().toUpperCase().replace(/^LG-/, '').split('/').pop() ?? '';
+    if (code.length < 6) throw new Error('分享码格式不正确');
+    await sleep(200);
+    const mine = load<MyShareItem[]>(SHARES_KEY, []).find((item) => item.code === code);
+    return {
+      code,
+      title: mine?.title ?? `示例分享脚本 (${code})`,
+      description: '浏览器模拟后端返回的预览信息',
+      tags: ['示例'],
+      irVersion: 3,
+      compatible: true,
+      nodeCount: 4,
+      targetCount: 2,
+      assetCount: 2,
+      osHint: 'macos',
+      resolutionHint: '1920x1080@2x',
+      downloadCount: 1,
+      createdAt: mine?.createdAt ?? new Date().toISOString(),
+      expiresAt: mine?.expiresAt ?? null,
+    };
+  },
+  async shareImport(input: string): Promise<ScriptRecord> {
+    const preview = await mockBackend.sharePreview(input);
+    return mockBackend.createScript(preview.title);
+  },
+  async shareListMine(): Promise<MyShareItem[]> {
+    if (!load<AuthUser | null>(AUTH_KEY, null)) throw new Error('请先登录账号');
+    return load<MyShareItem[]>(SHARES_KEY, []);
+  },
+  async shareDelete(code: string): Promise<void> {
+    if (!load<AuthUser | null>(AUTH_KEY, null)) throw new Error('请先登录账号');
+    const list = load<MyShareItem[]>(SHARES_KEY, []).filter((item) => item.code !== code);
+    localStorage.setItem(SHARES_KEY, JSON.stringify(list));
   },
   async sendTestSystemNotification() {
     await sleep(150);

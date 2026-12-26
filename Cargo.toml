@@ -6,6 +6,7 @@ members = [
   "crates/liverguard-engine",
   "crates/liverguard-store",
   "crates/liverguard-notify",
+  "crates/liverguard-cloud",
   "crates/liverguard-driver-mac",
   "crates/liverguard-driver-win",
   "crates/liverguard-cli",
@@ -37,6 +38,7 @@ liverguard-vision = { path = "crates/liverguard-vision" }
 liverguard-engine = { path = "crates/liverguard-engine" }
 liverguard-store = { path = "crates/liverguard-store" }
 liverguard-notify = { path = "crates/liverguard-notify" }
+liverguard-cloud = { path = "crates/liverguard-cloud" }
 liverguard-driver-mac = { path = "crates/liverguard-driver-mac", default-features = true }
 liverguard-driver-win = { path = "crates/liverguard-driver-win", default-features = true }
 

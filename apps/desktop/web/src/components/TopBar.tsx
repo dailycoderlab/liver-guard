@@ -1,10 +1,11 @@
-import { LayoutGrid, Redo2, Save, ScanSearch, Settings, ShieldCheck, Undo2 } from 'lucide-react';
-import { useState } from 'react';
+import { LayoutGrid, Loader2, LogIn, Redo2, Save, ScanSearch, Settings, ShieldCheck, Undo2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { probeNow, save, validateNow } from '@/store/actions';
+import { useAuth } from '@/store/auth';
 import { useEditor } from '@/store/editor';
 import { useUi } from '@/store/ui';
 import { RunControls } from './RunControls';
-import { SettingsDialog } from './SettingsDialog';
+import { SettingsDialog, type SettingsTab } from './SettingsDialog';
 import { SurfacePicker } from './SurfacePicker';
 import { UpdateButton } from './UpdateButton';
 import { Button } from './ui';
@@ -18,9 +19,24 @@ export function TopBar() {
   const runStatus = useEditor((s) => s.runStatus);
   const { undo, redo, layout } = useEditor.getState();
   const probing = useUi((s) => s.probing);
+  const user = useAuth((s) => s.user);
+  const loggingIn = useAuth((s) => s.loggingIn);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('background');
   const open = !!scriptId;
   const running = runStatus !== 'idle';
+
+  useEffect(() => {
+    void useAuth.getState().init();
+  }, []);
+
+  const openSettings = (tab: SettingsTab) => {
+    setSettingsTab(tab);
+    setSettingsOpen(true);
+  };
+
+  const displayName = user ? user.displayName || user.username : '';
+  const initial = displayName ? displayName.slice(0, 1).toUpperCase() : '?';
 
   return (
     <header className="flex h-11 shrink-0 items-center gap-1.5 border-b border-line bg-panel px-3" data-tauri-drag-region>
@@ -44,7 +60,7 @@ export function TopBar() {
         <LayoutGrid size={15} /> 整理
       </Button>
 
-      <Button variant="ghost" onClick={() => setSettingsOpen(true)} title="设置（后台运行、外观、Webhook 告警）">
+      <Button variant="ghost" onClick={() => openSettings('background')} title="设置（后台运行、外观、Webhook 告警、在线服务）">
         <Settings size={15} />
         设置
       </Button>
@@ -60,13 +76,42 @@ export function TopBar() {
 
       <div className="ml-auto flex items-center gap-1.5">
         <UpdateButton />
+        {user ? (
+          <button
+            type="button"
+            onClick={() => openSettings('cloud')}
+            title={`${displayName}（点击查看账号与我的分享）`}
+            className="flex h-7 max-w-36 items-center gap-1.5 rounded-md border border-line/80 bg-canvas/60 px-2 text-xs text-ink transition-colors hover:border-accent"
+          >
+            {user.avatarUrl ? (
+              <img src={user.avatarUrl} alt={displayName} className="h-4 w-4 shrink-0 rounded-full object-cover" />
+            ) : (
+              <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-accent/20 text-[10px] font-semibold text-accent">
+                {initial}
+              </span>
+            )}
+            <span className="truncate">{displayName}</span>
+          </button>
+        ) : (
+          <Button
+            variant="ghost"
+            onClick={() => {
+              if (loggingIn) useAuth.getState().cancelLogin();
+              else void useAuth.getState().startLogin();
+            }}
+            title={loggingIn ? '等待浏览器完成登录，点击取消' : '登录账号（用于在线分享与管理我的分享）'}
+          >
+            {loggingIn ? <Loader2 size={14} className="animate-spin" /> : <LogIn size={14} />}
+            {loggingIn ? '登录中…' : '登录'}
+          </Button>
+        )}
         <Button disabled={!open || !dirty} onClick={save} title="保存 (⌘S)">
           <Save size={14} /> 保存
         </Button>
         <div className="mx-1 h-5 w-px bg-line" />
         <RunControls />
       </div>
-      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} initialTab={settingsTab} />
     </header>
   );
 }

@@ -106,6 +106,14 @@ mod imp {
         permissions::open_settings(kind);
     }
 
+    pub fn open_external_url(url: &str) -> Result<(), String> {
+        std::process::Command::new("open")
+            .arg(url)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("无法打开浏览器：{e}"))
+    }
+
     pub fn prepare_process() {
         notify::prepare();
     }
@@ -183,6 +191,14 @@ mod imp {
     }
 
     pub fn open_permission_settings(_kind: &str) {}
+
+    pub fn open_external_url(url: &str) -> Result<(), String> {
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", url])
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("无法打开浏览器：{e}"))
+    }
 
     /// Coordinates must be physical pixels, so opt out of DPI virtualization.
     pub fn prepare_process() {
@@ -268,6 +284,10 @@ mod imp {
 
     pub fn open_permission_settings(_kind: &str) {}
 
+    pub fn open_external_url(_url: &str) -> Result<(), String> {
+        Err("当前平台暂不支持自动打开浏览器".to_string())
+    }
+
     pub fn prepare_process() {}
 
     pub fn send_system_notification(
@@ -281,9 +301,9 @@ mod imp {
 }
 
 pub use imp::{
-    is_reopen_without_windows, keep_awake, list_windows, make_driver, open_permission_settings,
-    permissions, prepare_process, request_permissions, send_system_notification,
-    TRAY_MENU_ON_LEFT_CLICK,
+    is_reopen_without_windows, keep_awake, list_windows, make_driver, open_external_url,
+    open_permission_settings, permissions, prepare_process, request_permissions,
+    send_system_notification, TRAY_MENU_ON_LEFT_CLICK,
 };
 
 /// Logical point of a pixel in a frame.
