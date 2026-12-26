@@ -6,7 +6,7 @@ import { useUi, type BottomTab } from '@/store/ui';
 import { ContextMenu, type MenuState } from './ContextMenu';
 import { Empty } from './ui';
 
-const LEVEL_COLOR: Record<string, string> = { debug: 'text-mute', info: 'text-ink', warn: 'text-amber-300', warning: 'text-amber-300', error: 'text-red-400' };
+const LEVEL_COLOR: Record<string, string> = { debug: 'text-mute', info: 'text-ink', warn: 'text-warn', warning: 'text-warn', error: 'text-danger' };
 
 function payloadText(payload: unknown): string {
   if (payload === null || payload === undefined) return '';
@@ -58,7 +58,7 @@ function Logs() {
         </div>
       ))}
       {result && (
-        <div className={cn('mt-1 flex items-center gap-1.5 font-sans text-sm', result.state === 'done' ? 'text-emerald-400' : result.state === 'stopped' ? 'text-amber-300' : 'text-red-400')}>
+        <div className={cn('mt-1 flex items-center gap-1.5 font-sans text-sm', result.state === 'done' ? 'text-ok' : result.state === 'stopped' ? 'text-warn' : 'text-danger')}>
           {result.state === 'done' ? <CheckCircle2 size={14} /> : <XCircle size={14} />}
           {result.state === 'done' ? '运行完成' : result.state === 'stopped' ? '已停止' : `运行失败：${result.errorMsg ?? result.errorCode ?? '未知错误'}`}
           <span className="text-mute">· {result.stepCount} 步 · {((result.endedAt - result.startedAt) / 1000).toFixed(1)}s</span>
@@ -95,7 +95,7 @@ function Problems() {
             }
           }}
         >
-          {p.severity === 'error' ? <XCircle size={14} className="mt-0.5 shrink-0 text-red-400" /> : <AlertTriangle size={14} className="mt-0.5 shrink-0 text-amber-300" />}
+          {p.severity === 'error' ? <XCircle size={14} className="mt-0.5 shrink-0 text-danger" /> : <AlertTriangle size={14} className="mt-0.5 shrink-0 text-warn" />}
           <span className="flex-1">{p.message}</span>
           {p.node && <span className="shrink-0 font-mono text-[11px] text-mute">{p.node}</span>}
         </li>
@@ -126,7 +126,7 @@ function Probe() {
         {rows.map((r) => (
           <tr key={r.target} className="border-t border-line/60">
             <td className="px-3 py-1.5">{r.target}</td>
-            <td className={cn('px-2', r.ok ? 'text-emerald-400' : r.found ? 'text-amber-300' : 'text-red-400')}>{r.ok ? '可点击' : r.found ? '低于阈值' : '未找到'}</td>
+            <td className={cn('px-2', r.ok ? 'text-ok' : r.found ? 'text-warn' : 'text-danger')}>{r.ok ? '可点击' : r.found ? '低于阈值' : '未找到'}</td>
             <td className="px-2 font-mono">{r.score === null ? '—' : `${r.score.toFixed(3)} / ${r.threshold?.toFixed(2) ?? '—'}`}</td>
             <td className="px-2 font-mono">{r.point ? `${Math.round(r.point[0])}, ${Math.round(r.point[1])}` : '—'}</td>
             <td className="px-2">{r.strategy ?? '—'}</td>

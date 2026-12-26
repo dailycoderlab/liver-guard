@@ -6,7 +6,7 @@ import { clampTo, isNumberDraft, parseDraft, stepNumber } from '@/lib/number';
 type Variant = 'default' | 'primary' | 'ghost' | 'danger';
 
 const VARIANTS: Record<Variant, string> = {
-  default: 'bg-raised border-line hover:bg-[#263043] text-ink',
+  default: 'bg-raised border-line hover:bg-hover text-ink',
   primary: 'bg-accent border-accent hover:brightness-110 text-white',
   ghost: 'bg-transparent border-transparent hover:bg-raised text-ink',
   danger: 'bg-red-600/90 border-red-600 hover:bg-red-600 text-white',

@@ -83,6 +83,7 @@ export interface RunResult {
 export type RunMessage =
   | { kind: 'log'; level: string; event: string; payload: unknown }
   | { kind: 'node'; nodeId: string; state: NodeState; score?: number; point?: [number, number]; message?: string }
+  | { kind: 'stopping'; source: string }
   | { kind: 'done'; runId: string; result: RunResult };
 
 export interface RunSummary extends Partial<RunResult> {
@@ -109,12 +110,94 @@ export interface NotifyConfig {
   keyword: string;
 }
 
+/** App-wide background, tray and OS notification settings. */
+export interface AppConfig {
+  /** Hide the main window to the system tray when a script starts running. */
+  hideOnRun: boolean;
+  /** Hide to the system tray instead of quitting when clicking the window close button. */
+  closeToTray: boolean;
+  /** Send an OS-level desktop notification when a run finishes or fails (never restores the window). */
+  systemNotify: boolean;
+  /** Prevent OS idle sleep / display sleep (and macOS App Nap) while a script is running. */
+  preventSleep: boolean;
+}
+
 /** A newer release found by the in-app updater. */
 export interface UpdateInfo {
   version: string;
   currentVersion: string;
   /** Release notes of the new version, when the release carries any. */
   notes: string | null;
+}
+
+export interface AuthUser {
+  id: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string;
+  email: string;
+}
+
+export interface LoginSession {
+  sessionId: string;
+  loginUrl: string;
+  expiresInSeconds: number;
+}
+
+export interface LoginPollResult {
+  status: 'PENDING' | 'SUCCESS' | 'EXPIRED';
+  token: string | null;
+  user: AuthUser | null;
+}
+
+export interface CreateShareInput {
+  scriptId: string;
+  title: string;
+  description: string;
+  tags: string[];
+  osHint?: string;
+  resolutionHint?: string;
+  expireDays: number | null;
+}
+
+export interface ShareReceipt {
+  code: string;
+  shareUrl: string;
+  deepLink: string;
+  expiresAt: string | null;
+}
+
+export interface MyShareItem {
+  code: string;
+  title: string;
+  description: string;
+  tags: string[];
+  irVersion: number;
+  nodeCount: number;
+  targetCount: number;
+  downloadCount: number;
+  shareUrl: string;
+  deepLink: string;
+  createdAt: string;
+  expiresAt: string | null;
+  expired: boolean;
+}
+
+export interface SharePreview {
+  code: string;
+  title: string;
+  description: string;
+  tags: string[];
+  irVersion: number;
+  compatible: boolean;
+  nodeCount: number;
+  targetCount: number;
+  assetCount: number;
+  osHint: string;
+  resolutionHint: string;
+  downloadCount: number;
+  createdAt: string;
+  expiresAt: string | null;
 }
 
 export interface Backend {
@@ -138,6 +221,22 @@ export interface Backend {
   saveNotifyConfig(config: NotifyConfig): Promise<void>;
   /** Send a test message with this (possibly unsaved) config; rejects with the reason. */
   sendTestNotification(config: NotifyConfig): Promise<void>;
+  getAppConfig(): Promise<AppConfig>;
+  saveAppConfig(config: AppConfig): Promise<void>;
+  authGetUser(): Promise<AuthUser | null>;
+  authRefreshMe(): Promise<AuthUser | null>;
+  authStartLogin(): Promise<LoginSession>;
+  authPollLogin(sessionId: string): Promise<LoginPollResult>;
+  authLogout(): Promise<void>;
+  shareCreate(input: CreateShareInput): Promise<ShareReceipt>;
+  sharePreview(input: string): Promise<SharePreview>;
+  shareImport(input: string): Promise<ScriptRecord>;
+  shareListMine(): Promise<MyShareItem[]>;
+  shareDelete(code: string): Promise<void>;
+  /** Send a test OS-level desktop notification (prompts for permission when needed). */
+  sendTestSystemNotification(): Promise<void>;
+  /** Cleanly stop any active run and exit the desktop process. */
+  quitApp(): Promise<void>;
   validate(ir: IrDoc): Promise<Problem[]>;
 
   listWindows(): Promise<WindowInfo[]>;

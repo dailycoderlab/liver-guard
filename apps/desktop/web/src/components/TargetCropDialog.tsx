@@ -151,7 +151,7 @@ function CropBody({ name, onClose }: { name: string; onClose: () => void }) {
       </p>
 
       <div className="flex items-center justify-between gap-2">
-        <span className={rect && !usable ? 'text-amber-400' : 'text-mute'}>{rect ? (usable ? `选区 ${rect.w} × ${rect.h} px` : `选区太小（至少 ${MIN_SIDE} × ${MIN_SIDE} px）`) : '还没有选区'}</span>
+        <span className={rect && !usable ? 'text-warn' : 'text-mute'}>{rect ? (usable ? `选区 ${rect.w} × ${rect.h} px` : `选区太小（至少 ${MIN_SIDE} × ${MIN_SIDE} px）`) : '还没有选区'}</span>
         <div className="flex gap-2">
           <Button onClick={onClose}>取消</Button>
           <Button variant="primary" disabled={!usable || saving} onClick={apply}>

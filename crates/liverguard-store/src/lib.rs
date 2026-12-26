@@ -46,12 +46,72 @@ pub struct ScriptRecord {
     pub ir: IrDoc,
 }
 
+/// App-wide background, tray and desktop notification preferences.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AppConfig {
+    /// Hide the main window to the system tray when a script starts running.
+    pub hide_on_run: bool,
+    /// Hide to the system tray instead of quitting when clicking the window close button.
+    pub close_to_tray: bool,
+    /// Send an OS-level desktop notification when a run completes or fails.
+    pub system_notify: bool,
+    /// Prevent system/display idle sleep (and macOS App Nap) while a script is running.
+    pub prevent_sleep: bool,
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self {
+            hide_on_run: false,
+            close_to_tray: true,
+            system_notify: true,
+            prevent_sleep: true,
+        }
+    }
+}
+
+/// Default backend URL used by debug builds (`make dev-desktop` / `tauri dev`).
+pub const DEFAULT_DEV_API_BASE_URL: &str = "http://127.0.0.1:8080";
+
+/// Compile-time default API base URL:
+/// 1. Build-time `LIVERGUARD_API_BASE_URL` env var (mandatory in release builds, enforced by `build.rs`),
+/// 2. `DEFAULT_DEV_API_BASE_URL` in debug builds.
+pub fn default_api_base_url() -> String {
+    if let Some(url) = option_env!("LIVERGUARD_API_BASE_URL")
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
+        return url.trim_end_matches('/').to_string();
+    }
+    if cfg!(debug_assertions) {
+        DEFAULT_DEV_API_BASE_URL.to_string()
+    } else {
+        unreachable!("build.rs enforces LIVERGUARD_API_BASE_URL for release builds")
+    }
+}
+
+/// Resolve the active backend API base URL (no trailing slash).
+/// Priority: runtime `LIVERGUARD_API_BASE_URL` env > build-time default.
+pub fn effective_api_base_url() -> String {
+    resolve_api_base_url(std::env::var("LIVERGUARD_API_BASE_URL").ok().as_deref())
+}
+
+fn resolve_api_base_url(runtime_env: Option<&str>) -> String {
+    if let Some(url) = runtime_env.map(str::trim).filter(|v| !v.is_empty()) {
+        return url.trim_end_matches('/').to_string();
+    }
+    default_api_base_url()
+}
+
 /// App-wide settings, kept apart from scripts: they belong to this machine (the webhook URL
 /// carries a secret token) and must not travel with an exported script.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Settings {
     #[serde(default)]
     pub notify: NotifyConfig,
+    #[serde(default)]
+    pub app: AppConfig,
 }
 
 /// `format` value of a script export file.
@@ -79,6 +139,28 @@ pub struct ScriptBundle {
 pub struct ScriptSummary {
     pub id: String,
     pub name: String,
+}
+
+/// Logged-in user profile synced from Casdoor via `liver-guard-server`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthUser {
+    pub id: String,
+    pub username: String,
+    #[serde(default)]
+    pub display_name: String,
+    #[serde(default)]
+    pub avatar_url: String,
+    #[serde(default)]
+    pub email: String,
+}
+
+/// Local login session kept in `auth.json` (never exported with scripts).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthSession {
+    pub token: String,
+    pub user: AuthUser,
 }
 
 pub struct LocalStore {
@@ -364,35 +446,59 @@ impl LocalStore {
                 .map_err(|_| {
                     StoreError::Invalid(format!("素材 {} 不是有效的 base64", &sha[..8]))
                 })?;
+            decoded.push((sha.clone(), bytes));
+        }
+        self.import_raw_assets(&bundle.name, bundle.ir, decoded)
+    }
+
+    /// Validate an IR document and its raw PNG assets in memory, then store the assets and
+    /// create a brand-new script (never overwriting existing scripts).
+    pub fn import_raw_assets(
+        &self,
+        name: &str,
+        ir: IrDoc,
+        assets: Vec<(String, Vec<u8>)>,
+    ) -> Result<ScriptRecord> {
+        if ir.ir_version != liverguard_ir::IR_VERSION {
+            return Err(StoreError::Invalid(format!(
+                "脚本的 IR 版本是 v{}，当前只支持 v{}",
+                ir.ir_version,
+                liverguard_ir::IR_VERSION
+            )));
+        }
+
+        let mut provided = std::collections::HashSet::new();
+        for (sha, bytes) in &assets {
+            Self::check_sha(sha)?;
             if !bytes.starts_with(PNG_MAGIC) {
                 return Err(StoreError::Invalid(format!(
                     "素材 {} 不是 PNG 图片",
                     &sha[..8]
                 )));
             }
-            if hex::encode(Sha256::digest(&bytes)) != *sha {
+            if hex::encode(Sha256::digest(bytes)) != *sha {
                 return Err(StoreError::Invalid(format!(
                     "素材 {} 校验失败，文件可能已损坏",
                     &sha[..8]
                 )));
             }
-            decoded.push((sha.clone(), bytes));
+            provided.insert(sha.clone());
         }
-        for sha in bundle.ir.asset_hashes() {
-            if !bundle.assets.contains_key(&sha) && !self.asset_path(&sha)?.exists() {
+        for sha in ir.asset_hashes() {
+            if !provided.contains(&sha) && !self.asset_path(&sha)?.exists() {
                 return Err(StoreError::Invalid(format!(
-                    "脚本用到的模板素材 {} 不在文件里",
+                    "脚本用到的模板素材 {} 缺失",
                     &sha[..sha.len().min(8)]
                 )));
             }
         }
 
-        for (_, bytes) in &decoded {
+        for (_, bytes) in &assets {
             self.put_asset(bytes)?;
         }
 
         let base = {
-            let name = bundle.name.trim();
+            let name = name.trim();
             if name.is_empty() {
                 "导入的脚本".to_string()
             } else {
@@ -400,17 +506,17 @@ impl LocalStore {
             }
         };
         let taken: Vec<String> = self.list_scripts()?.into_iter().map(|s| s.name).collect();
-        let mut name = base.clone();
+        let mut final_name = base.clone();
         let mut n = 1;
-        while taken.contains(&name) {
+        while taken.contains(&final_name) {
             n += 1;
-            name = if n == 2 {
+            final_name = if n == 2 {
                 format!("{base}（导入）")
             } else {
                 format!("{base}（导入 {}）", n - 1)
             };
         }
-        self.create_script(&name, bundle.ir)
+        self.create_script(&final_name, ir)
     }
 
     pub fn delete_script(&self, id: &str) -> Result<()> {
@@ -456,6 +562,42 @@ impl LocalStore {
             }
             _ => e.into(),
         })
+    }
+
+    // ----------------------------------------------------------------- auth
+
+    fn auth_path(&self) -> PathBuf {
+        self.root.join("auth.json")
+    }
+
+    /// Load the saved login session, or `None` when not logged in.
+    pub fn load_auth(&self) -> Result<Option<AuthSession>> {
+        let _guard = self.guard();
+        let path = self.auth_path();
+        if !path.exists() {
+            return Ok(None);
+        }
+        let session: AuthSession = serde_json::from_slice(&fs::read(path)?)?;
+        if session.token.trim().is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(session))
+    }
+
+    /// Persist the active login session atomically.
+    pub fn save_auth(&self, session: &AuthSession) -> Result<()> {
+        let _guard = self.guard();
+        Self::write_json(&self.auth_path(), session)
+    }
+
+    /// Remove the saved login session (no-op if already absent).
+    pub fn clear_auth(&self) -> Result<()> {
+        let _guard = self.guard();
+        match fs::remove_file(self.auth_path()) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e.into()),
+        }
     }
 
     // ----------------------------------------------------------------- runs
@@ -703,10 +845,23 @@ mod tests {
         let (dir, store) = store();
         assert_eq!(store.load_settings().unwrap(), Settings::default());
         assert!(!store.load_settings().unwrap().notify.is_enabled());
+        assert_eq!(
+            store.load_settings().unwrap().app,
+            AppConfig {
+                hide_on_run: false,
+                close_to_tray: true,
+                system_notify: true,
+                prevent_sleep: true,
+            }
+        );
 
         let mut settings = Settings::default();
         settings.notify.url = "https://example.com/hook".into();
         settings.notify.channel = liverguard_notify::Channel::Feishu;
+        settings.app.hide_on_run = true;
+        settings.app.close_to_tray = false;
+        settings.app.system_notify = false;
+        settings.app.prevent_sleep = false;
         store.save_settings(&settings).unwrap();
         assert_eq!(store.load_settings().unwrap(), settings);
 
@@ -714,10 +869,39 @@ mod tests {
         let record = store.create_script("One", IrDoc::empty("x")).unwrap();
         let exported = serde_json::to_string(&store.export_script(&record.id).unwrap()).unwrap();
         assert!(!exported.contains("example.com"));
+        assert!(!exported.contains("hideOnRun"));
+
+        // Legacy settings.json without `app`, or with partial `app`, fills defaults cleanly.
+        fs::write(
+            dir.path().join("settings.json"),
+            br#"{"notify":{"channel":"dingtalk","url":"","secret":"","keyword":""}}"#,
+        )
+        .unwrap();
+        assert_eq!(store.load_settings().unwrap().app, AppConfig::default());
+
+        fs::write(
+            dir.path().join("settings.json"),
+            br#"{"app":{"hideOnRun":true}}"#,
+        )
+        .unwrap();
+        let partial = store.load_settings().unwrap();
+        assert!(partial.app.hide_on_run);
+        assert!(partial.app.close_to_tray);
+        assert!(partial.app.system_notify);
+        assert!(partial.app.prevent_sleep);
 
         // A damaged file is an error, not a silent "alerts off".
         fs::write(dir.path().join("settings.json"), b"{broken").unwrap();
         assert!(store.load_settings().is_err());
+    }
+
+    #[test]
+    fn api_base_url_resolves_by_priority() {
+        assert_eq!(resolve_api_base_url(None), default_api_base_url());
+        assert_eq!(
+            resolve_api_base_url(Some("  http://127.0.0.1:9090/  ")),
+            "http://127.0.0.1:9090"
+        );
     }
 
     #[test]
@@ -772,5 +956,32 @@ mod tests {
         )
         .unwrap();
         assert_eq!(store.list_scripts().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn auth_session_round_trip_and_clear() {
+        let (_dir, store) = store();
+        assert_eq!(store.load_auth().unwrap(), None);
+
+        let session = AuthSession {
+            token: "secret-token".into(),
+            user: AuthUser {
+                id: "2136766549354479616".into(),
+                username: "sky".into(),
+                display_name: "Sky".into(),
+                avatar_url: "https://example.com/a.png".into(),
+                email: "sky@example.com".into(),
+            },
+        };
+        store.save_auth(&session).unwrap();
+        assert_eq!(store.load_auth().unwrap(), Some(session));
+
+        let record = store.create_script("AuthTest", IrDoc::empty("x")).unwrap();
+        let exported = serde_json::to_string(&store.export_script(&record.id).unwrap()).unwrap();
+        assert!(!exported.contains("secret-token"));
+
+        store.clear_auth().unwrap();
+        assert_eq!(store.load_auth().unwrap(), None);
+        store.clear_auth().unwrap();
     }
 }

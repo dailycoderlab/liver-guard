@@ -6,10 +6,47 @@
   --color-canvas: #0e1117;
   --color-panel: #151a23;
   --color-raised: #1c2330;
+  --color-hover: #263043;
   --color-line: #2a3342;
   --color-ink: #e6eaf2;
   --color-mute: #8c97ab;
   --color-accent: #4c8dff;
+  --color-ok: #34d399;
+  --color-warn: #fcd34d;
+  --color-danger: #f87171;
+}
+
+:root {
+  color-scheme: dark;
+  --scrollbar-thumb: #2f3a4d;
+  --xy-edge-color: #6b7a94;
+  --xy-handle-bg: #cbd5e1;
+  --xy-handle-border: #0e1117;
+  --canvas-dot: #2a3342;
+  --minimap-node: #2f3b52;
+  --minimap-mask: rgb(14 17 23 / 0.55);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --color-canvas: #f4f6f9;
+  --color-panel: #ffffff;
+  --color-raised: #eef1f6;
+  --color-hover: #e2e7f0;
+  --color-line: #d8dee9;
+  --color-ink: #111827;
+  --color-mute: #64748b;
+  --color-accent: #2563eb;
+  --color-ok: #059669;
+  --color-warn: #b45309;
+  --color-danger: #dc2626;
+  --scrollbar-thumb: #c5cddb;
+  --xy-edge-color: #94a3b8;
+  --xy-handle-bg: #64748b;
+  --xy-handle-border: #ffffff;
+  --canvas-dot: #cbd5e1;
+  --minimap-node: #cbd5e1;
+  --minimap-mask: rgb(244 246 249 / 0.65);
 }
 
 html,
@@ -41,7 +78,7 @@ select {
   height: 10px;
 }
 ::-webkit-scrollbar-thumb {
-  background: #2f3a4d;
+  background: var(--scrollbar-thumb);
   border-radius: 6px;
   border: 2px solid transparent;
   background-clip: content-box;
@@ -50,17 +87,17 @@ select {
   background: transparent;
 }
 
-/* React Flow, restyled for the dark theme. */
+/* React Flow, themed via CSS variables. */
 .react-flow {
   --xy-background-color: var(--color-canvas);
-  --xy-edge-stroke: #6b7a94;
-  --xy-edge-stroke-selected: #4c8dff;
-  --xy-connectionline-stroke: #4c8dff;
-  --xy-handle-background-color: #cbd5e1;
-  --xy-handle-border-color: #0e1117;
+  --xy-edge-stroke: var(--xy-edge-color);
+  --xy-edge-stroke-selected: var(--color-accent);
+  --xy-connectionline-stroke: var(--color-accent);
+  --xy-handle-background-color: var(--xy-handle-bg);
+  --xy-handle-border-color: var(--xy-handle-border);
   --xy-minimap-background-color: var(--color-panel);
   --xy-controls-button-background-color: var(--color-raised);
-  --xy-controls-button-background-color-hover: #263043;
+  --xy-controls-button-background-color-hover: var(--color-hover);
   --xy-controls-button-color: var(--color-ink);
   --xy-controls-button-border-color: var(--color-line);
 }
@@ -70,13 +107,13 @@ select {
   border-width: 2px;
 }
 .react-flow__handle.liverguard-handle-ok {
-  background: #34d399;
+  background: var(--color-ok);
 }
 .react-flow__handle.liverguard-handle-fail {
-  background: #f87171;
+  background: var(--color-danger);
 }
 .react-flow__handle.liverguard-handle-in {
-  background: #cbd5e1;
+  background: var(--xy-handle-bg);
 }
 .react-flow__attribution {
   display: none;

@@ -1,11 +1,11 @@
-import { Bell, BellRing, LayoutGrid, Redo2, Save, ScanSearch, ShieldCheck, Undo2 } from 'lucide-react';
+import { LayoutGrid, Loader2, LogIn, Redo2, Save, ScanSearch, Settings, ShieldCheck, Undo2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { backend } from '@/api';
 import { probeNow, save, validateNow } from '@/store/actions';
+import { useAuth } from '@/store/auth';
 import { useEditor } from '@/store/editor';
 import { useUi } from '@/store/ui';
-import { isNotifyOn, NotifyDialog } from './NotifyDialog';
 import { RunControls } from './RunControls';
+import { SettingsDialog, type SettingsTab } from './SettingsDialog';
 import { SurfacePicker } from './SurfacePicker';
 import { UpdateButton } from './UpdateButton';
 import { Button } from './ui';
@@ -19,13 +19,24 @@ export function TopBar() {
   const runStatus = useEditor((s) => s.runStatus);
   const { undo, redo, layout } = useEditor.getState();
   const probing = useUi((s) => s.probing);
-  const [notifySettings, setNotifySettings] = useState(false);
-  const [notifyOn, setNotifyOn] = useState(false);
-  useEffect(() => {
-    void backend.getNotifyConfig().then((c) => setNotifyOn(isNotifyOn(c)), () => undefined);
-  }, []);
+  const user = useAuth((s) => s.user);
+  const loggingIn = useAuth((s) => s.loggingIn);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('background');
   const open = !!scriptId;
   const running = runStatus !== 'idle';
+
+  useEffect(() => {
+    void useAuth.getState().init();
+  }, []);
+
+  const openSettings = (tab: SettingsTab) => {
+    setSettingsTab(tab);
+    setSettingsOpen(true);
+  };
+
+  const displayName = user ? user.displayName || user.username : '';
+  const initial = displayName ? displayName.slice(0, 1).toUpperCase() : '?';
 
   return (
     <header className="flex h-11 shrink-0 items-center gap-1.5 border-b border-line bg-panel px-3" data-tauri-drag-region>
@@ -34,7 +45,7 @@ export function TopBar() {
         {open && (
           <span className="max-w-64 truncate text-mute">
             {name}
-            {dirty && <span className="ml-1 text-amber-300" title="有未保存的修改">●</span>}
+            {dirty && <span className="ml-1 text-warn" title="有未保存的修改">●</span>}
           </span>
         )}
       </div>
@@ -49,8 +60,9 @@ export function TopBar() {
         <LayoutGrid size={15} /> 整理
       </Button>
 
-      <Button variant="ghost" onClick={() => setNotifySettings(true)} title={notifyOn ? '运行通知：已开启' : '运行通知：未开启。脚本出错、循环执行完成时发送 Webhook（钉钉、企业微信、飞书等）'}>
-        {notifyOn ? <BellRing size={15} className="text-emerald-400" /> : <Bell size={15} />}
+      <Button variant="ghost" onClick={() => openSettings('background')} title="设置（后台运行、外观、Webhook 告警、在线服务）">
+        <Settings size={15} />
+        设置
       </Button>
 
       <div className="mx-1 h-5 w-px bg-line" />
@@ -64,13 +76,42 @@ export function TopBar() {
 
       <div className="ml-auto flex items-center gap-1.5">
         <UpdateButton />
+        {user ? (
+          <button
+            type="button"
+            onClick={() => openSettings('cloud')}
+            title={`${displayName}（点击查看账号与我的分享）`}
+            className="flex h-7 max-w-36 items-center gap-1.5 rounded-md border border-line/80 bg-canvas/60 px-2 text-xs text-ink transition-colors hover:border-accent"
+          >
+            {user.avatarUrl ? (
+              <img src={user.avatarUrl} alt={displayName} className="h-4 w-4 shrink-0 rounded-full object-cover" />
+            ) : (
+              <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-accent/20 text-[10px] font-semibold text-accent">
+                {initial}
+              </span>
+            )}
+            <span className="truncate">{displayName}</span>
+          </button>
+        ) : (
+          <Button
+            variant="ghost"
+            onClick={() => {
+              if (loggingIn) useAuth.getState().cancelLogin();
+              else void useAuth.getState().startLogin();
+            }}
+            title={loggingIn ? '等待浏览器完成登录，点击取消' : '登录账号（用于在线分享与管理我的分享）'}
+          >
+            {loggingIn ? <Loader2 size={14} className="animate-spin" /> : <LogIn size={14} />}
+            {loggingIn ? '登录中…' : '登录'}
+          </Button>
+        )}
         <Button disabled={!open || !dirty} onClick={save} title="保存 (⌘S)">
           <Save size={14} /> 保存
         </Button>
         <div className="mx-1 h-5 w-px bg-line" />
         <RunControls />
       </div>
-      <NotifyDialog open={notifySettings} onOpenChange={setNotifySettings} onSaved={(c) => setNotifyOn(isNotifyOn(c))} />
+      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} initialTab={settingsTab} />
     </header>
   );
 }

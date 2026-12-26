@@ -9,10 +9,16 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use liverguard_engine::{Driver, DriverError, EventSink, ProbeRow};
+use liverguard_cloud::{
+    CreateShareInput, LoginPollResult, LoginSession, MyShareItem, ShareClient, SharePreview,
+    ShareReceipt,
+};
+use liverguard_engine::{Driver, DriverError, EventSink, ProbeRow, RunEvent, RunResult, RunState};
 use liverguard_ir::{Bounds, IrDoc, Problem, Rect, Target};
 use liverguard_notify::NotifyConfig;
-use liverguard_store::{LocalStore, ScriptRecord, ScriptSummary};
+use liverguard_store::{
+    effective_api_base_url, AppConfig, AuthUser, LocalStore, ScriptRecord, ScriptSummary,
+};
 use liverguard_vision::detect::{detect_candidates as detect, DetectOptions, PixelBox};
 use liverguard_vision::{author, AssetStore, Frame};
 use opencv::core::Mat;
@@ -23,6 +29,7 @@ use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::platform::{self, PermissionInfo, Surface, WindowRow};
+use crate::tray::{self, TrayRunStatus};
 
 type CmdResult<T> = Result<T, String>;
 
@@ -48,13 +55,21 @@ struct LiveHandle {
     thread: JoinHandle<()>,
 }
 
+struct ActiveRun {
+    stop: Arc<AtomicBool>,
+    channel: Channel<Value>,
+    script_name: String,
+}
+
 pub struct AppState {
     store: Arc<LocalStore>,
     seq: AtomicU64,
     surface: Mutex<Surface>,
     pinned: Mutex<Option<Pinned>>,
     live: Mutex<Option<LiveHandle>>,
-    run_slot: Arc<Mutex<Option<Arc<AtomicBool>>>>,
+    run_slot: Arc<Mutex<Option<ActiveRun>>>,
+    run_thread: Arc<Mutex<Option<JoinHandle<()>>>>,
+    exiting: AtomicBool,
 }
 
 impl AppState {
@@ -66,6 +81,8 @@ impl AppState {
             pinned: Mutex::new(None),
             live: Mutex::new(None),
             run_slot: Arc::new(Mutex::new(None)),
+            run_thread: Arc::new(Mutex::new(None)),
+            exiting: AtomicBool::new(false),
         }
     }
 
@@ -73,12 +90,41 @@ impl AppState {
         self.seq.fetch_add(1, Ordering::Relaxed)
     }
 
-    fn stop_live(&self) {
+    pub fn stop_live(&self) {
         let handle = self.live.lock().unwrap().take();
         if let Some(handle) = handle {
             handle.stop.store(true, Ordering::Relaxed);
             let _ = handle.thread.join();
         }
+    }
+
+    pub fn is_exiting(&self) -> bool {
+        self.exiting.load(Ordering::Acquire)
+    }
+
+    pub fn mark_exiting(&self) {
+        self.exiting.store(true, Ordering::Release);
+    }
+
+    pub fn close_to_tray(&self) -> bool {
+        self.store
+            .load_settings()
+            .map(|s| s.app.close_to_tray)
+            .unwrap_or_else(|_| AppConfig::default().close_to_tray)
+    }
+
+    /// Signal the active run to stop and notify the frontend UI once.
+    /// Returns the running script name when a run was active.
+    pub fn request_stop(&self, source: &str) -> Option<String> {
+        let guard = self.run_slot.lock().unwrap();
+        let active = guard.as_ref()?;
+        let first = !active.stop.swap(true, Ordering::Relaxed);
+        if first {
+            let _ = active
+                .channel
+                .send(json!({ "kind": "stopping", "source": source }));
+        }
+        Some(active.script_name.clone())
     }
 }
 
@@ -277,6 +323,238 @@ pub async fn send_test_notification(config: NotifyConfig) -> CmdResult<()> {
         liverguard_notify::send(&config, &liverguard_notify::test_message()).map_err(err)
     })
     .await
+}
+
+#[tauri::command]
+pub fn get_app_config(state: State<'_, AppState>) -> CmdResult<AppConfig> {
+    state.store.load_settings().map(|s| s.app).map_err(err)
+}
+
+#[tauri::command]
+pub fn save_app_config(state: State<'_, AppState>, config: AppConfig) -> CmdResult<()> {
+    let mut settings = state.store.load_settings().map_err(err)?;
+    settings.app = config;
+    state.store.save_settings(&settings).map_err(err)
+}
+
+fn cloud_client() -> CmdResult<ShareClient> {
+    ShareClient::new(effective_api_base_url()).map_err(err)
+}
+
+#[tauri::command]
+pub fn auth_get_user(state: State<'_, AppState>) -> CmdResult<Option<AuthUser>> {
+    Ok(state.store.load_auth().map_err(err)?.map(|s| s.user))
+}
+
+#[tauri::command]
+pub async fn auth_refresh_me(state: State<'_, AppState>) -> CmdResult<Option<AuthUser>> {
+    let store = state.store.clone();
+    blocking(move || {
+        let client = cloud_client()?;
+        client.refresh_me(&store).map_err(err)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn auth_start_login() -> CmdResult<LoginSession> {
+    blocking(move || {
+        let client = cloud_client()?;
+        let session = client.start_login_session().map_err(err)?;
+        platform::open_external_url(&session.login_url)?;
+        Ok(session)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn auth_poll_login(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> CmdResult<LoginPollResult> {
+    let store = state.store.clone();
+    blocking(move || {
+        let client = cloud_client()?;
+        client.poll_login_session(&store, &session_id).map_err(err)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn auth_logout(state: State<'_, AppState>) -> CmdResult<()> {
+    let store = state.store.clone();
+    blocking(move || {
+        let client = cloud_client()?;
+        client.logout(&store).map_err(err)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn share_create(
+    state: State<'_, AppState>,
+    mut input: CreateShareInput,
+) -> CmdResult<ShareReceipt> {
+    if input.os_hint.trim().is_empty() {
+        input.os_hint = std::env::consts::OS.to_string();
+    }
+    let store = state.store.clone();
+    blocking(move || {
+        let client = cloud_client()?;
+        client.create_share(&store, input).map_err(err)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn share_preview(input: String) -> CmdResult<SharePreview> {
+    blocking(move || {
+        let client = cloud_client()?;
+        client.preview_share(&input).map_err(err)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn share_import(state: State<'_, AppState>, input: String) -> CmdResult<ScriptRecord> {
+    let store = state.store.clone();
+    blocking(move || {
+        let client = cloud_client()?;
+        client.import_share(&store, &input).map_err(err)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn share_list_mine(state: State<'_, AppState>) -> CmdResult<Vec<MyShareItem>> {
+    let store = state.store.clone();
+    blocking(move || {
+        let client = cloud_client()?;
+        client.list_my_shares(&store).map_err(err)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn share_delete(state: State<'_, AppState>, code: String) -> CmdResult<()> {
+    let store = state.store.clone();
+    blocking(move || {
+        let client = cloud_client()?;
+        client.delete_share(&store, &code).map_err(err)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn send_test_system_notification(app: AppHandle) -> CmdResult<()> {
+    blocking(move || {
+        send_system_notification(
+            &app,
+            "LiverGuard · 测试通知",
+            "系统通知已就绪，脚本运行完成或失败时会在此提示。",
+            true,
+        )
+    })
+    .await
+}
+
+/// Cleanly stop any live preview and active script run, then terminate the process.
+#[tauri::command]
+pub async fn quit_app(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    state.mark_exiting();
+    state.stop_live();
+    let _ = state.request_stop("quit");
+    let run_slot = state.run_slot.clone();
+    let run_thread = state.run_thread.clone();
+    blocking(move || {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while run_slot.lock().unwrap().is_some() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        if run_slot.lock().unwrap().is_none() {
+            if let Some(handle) = run_thread.lock().unwrap().take() {
+                let _ = handle.join();
+            }
+        }
+        Ok(())
+    })
+    .await?;
+    app.exit(0);
+    Ok(())
+}
+
+fn send_system_notification(
+    app: &AppHandle,
+    title: &str,
+    body: &str,
+    request_if_needed: bool,
+) -> CmdResult<()> {
+    platform::send_system_notification(app, title, body, request_if_needed)
+}
+
+fn format_elapsed(ms: u64) -> String {
+    let secs = ms / 1000;
+    if secs < 1 {
+        "<1 秒".to_string()
+    } else if secs < 60 {
+        format!("{secs} 秒")
+    } else if secs < 3600 {
+        let mins = secs / 60;
+        let rem = secs % 60;
+        if rem == 0 {
+            format!("{mins} 分")
+        } else {
+            format!("{mins} 分 {rem} 秒")
+        }
+    } else {
+        let hours = secs / 3600;
+        let mins = (secs % 3600) / 60;
+        if mins == 0 {
+            format!("{hours} 小时")
+        } else {
+            format!("{hours} 小时 {mins} 分")
+        }
+    }
+}
+
+fn format_run_notification(
+    script: &str,
+    rounds: u32,
+    current_round: u32,
+    result: &RunResult,
+) -> Option<(String, String)> {
+    match result.state {
+        RunState::Stopped => None,
+        RunState::Done => {
+            let elapsed = format_elapsed(result.ended_at.saturating_sub(result.started_at));
+            let body = if rounds > 1 {
+                format!(
+                    "「{script}」已完成（共 {rounds} 轮，{} 步，用时 {elapsed}）",
+                    result.step_count
+                )
+            } else {
+                format!(
+                    "「{script}」已完成（共 {} 步，用时 {elapsed}）",
+                    result.step_count
+                )
+            };
+            Some(("LiverGuard · 运行完成".to_string(), body))
+        }
+        RunState::Failed => {
+            let reason = result
+                .error_msg
+                .as_deref()
+                .filter(|m| !m.trim().is_empty())
+                .or(result.error_code.as_deref())
+                .unwrap_or("未知错误");
+            let body = if rounds > 1 && current_round > 0 {
+                format!("「{script}」第 {current_round}/{rounds} 轮中止：{reason}")
+            } else {
+                format!("「{script}」中止：{reason}")
+            };
+            Some(("LiverGuard · 运行失败".to_string(), body))
+        }
+    }
 }
 
 // ----------------------------------------------------------------- platform
@@ -549,6 +827,7 @@ pub async fn probe(
 
 #[tauri::command]
 pub async fn run_start(
+    app: AppHandle,
     state: State<'_, AppState>,
     ir: IrDoc,
     surface: Surface,
@@ -556,31 +835,97 @@ pub async fn run_start(
     on_message: Channel<Value>,
 ) -> CmdResult<String> {
     state.stop_live();
+    if let Some(prev) = state.run_thread.lock().unwrap().take() {
+        if prev.is_finished() {
+            let _ = prev.join();
+        }
+    }
     let stop = Arc::new(AtomicBool::new(false));
     {
         let mut slot = state.run_slot.lock().unwrap();
         if slot.is_some() {
             return Err("已有脚本正在运行".to_string());
         }
-        *slot = Some(stop.clone());
+        *slot = Some(ActiveRun {
+            stop: stop.clone(),
+            channel: on_message.clone(),
+            script_name: ir.meta.name.clone(),
+        });
     }
+
+    let app_config = state
+        .store
+        .load_settings()
+        .map(|s| s.app)
+        .unwrap_or_default();
+    let total_rounds = repeat.max(1);
+    if app_config.hide_on_run {
+        tray::hide_main_window(&app);
+    }
+    tray::set_run_status(
+        &app,
+        TrayRunStatus::Running {
+            script: ir.meta.name.clone(),
+            round: 1,
+            total_rounds,
+        },
+    );
 
     let store = state.store.clone();
     let run_id = uuid::Uuid::new_v4().simple().to_string();
     let id = run_id.clone();
     let release = state.run_slot.clone();
-    std::thread::Builder::new()
+    let app_for_thread = app.clone();
+    let handle = std::thread::Builder::new()
         .name("liverguard-run".into())
         .spawn(move || {
-            let done = execute(&store, &ir, surface, repeat, &id, stop, &on_message);
-            let _ = on_message.send(done);
+            if app_config.hide_on_run {
+                // Give the compositor a brief moment to remove the window before the first capture.
+                for _ in 0..6 {
+                    if stop.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
+            let _keep_awake = app_config
+                .prevent_sleep
+                .then(|| platform::keep_awake(&format!("LiverGuard running {}", ir.meta.name)));
+            let outcome = execute(
+                &app_for_thread,
+                &store,
+                &ir,
+                surface,
+                total_rounds,
+                &id,
+                stop,
+                &on_message,
+            );
+            let _ = on_message.send(outcome.done_message);
             *release.lock().unwrap() = None;
+            tray::set_run_status(&app_for_thread, TrayRunStatus::Idle);
+            if app_config.system_notify {
+                if let Some((title, body)) = outcome.notification {
+                    let _ = send_system_notification(&app_for_thread, &title, &body, false);
+                }
+            }
         })
-        .map_err(err)?;
+        .map_err(|e| {
+            *state.run_slot.lock().unwrap() = None;
+            tray::set_run_status(&app, TrayRunStatus::Idle);
+            err(e)
+        })?;
+    *state.run_thread.lock().unwrap() = Some(handle);
     Ok(run_id)
 }
 
+struct ExecuteOutcome {
+    done_message: Value,
+    notification: Option<(String, String)>,
+}
+
 fn execute(
+    app: &AppHandle,
     store: &LocalStore,
     ir: &IrDoc,
     surface: Surface,
@@ -588,10 +933,37 @@ fn execute(
     run_id: &str,
     stop: Arc<AtomicBool>,
     channel: &Channel<Value>,
-) -> Value {
+) -> ExecuteOutcome {
     let mut driver = platform::make_driver(surface);
     let events = channel.clone();
+    let app_for_sink = app.clone();
+    let script_name = ir.meta.name.clone();
+    let current_round = Arc::new(std::sync::atomic::AtomicU32::new(1));
+    let round_tracker = current_round.clone();
     let sink: EventSink = Arc::new(move |event| {
+        if let RunEvent::Log {
+            event: name,
+            payload,
+            ..
+        } = event
+        {
+            if name == "round_start" {
+                let round = payload.get("round").and_then(|v| v.as_u64()).unwrap_or(1) as u32;
+                let total = payload
+                    .get("total")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(repeat as u64) as u32;
+                round_tracker.store(round, Ordering::Relaxed);
+                tray::set_run_status(
+                    &app_for_sink,
+                    TrayRunStatus::Running {
+                        script: script_name.clone(),
+                        round,
+                        total_rounds: total,
+                    },
+                );
+            }
+        }
         if let Ok(value) = serde_json::to_value(event) {
             let _ = events.send(value);
         }
@@ -601,7 +973,7 @@ fn execute(
     let alert = match store.load_settings() {
         Ok(settings) => Some(settings.notify).filter(|n| n.is_enabled()),
         Err(error) => {
-            sink(&liverguard_engine::RunEvent::Log {
+            sink(&RunEvent::Log {
                 level: "warn".into(),
                 event: "alert_unavailable".into(),
                 payload: json!({ "message": format!("读取通知设置失败，本次运行不会发送失败通知：{error}") }),
@@ -615,10 +987,20 @@ fn execute(
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis() as u64)
             .unwrap_or(0);
-        json!({ "kind": "done", "runId": run_id, "result": {
-            "state": "failed", "stepCount": 0, "errorCode": "prepare", "errorMsg": message,
-            "errorNode": null, "startedAt": now, "endedAt": now,
-        }})
+        let result = RunResult {
+            state: RunState::Failed,
+            step_count: 0,
+            error_code: Some("prepare".into()),
+            error_msg: Some(message),
+            error_node: None,
+            started_at: now,
+            ended_at: now,
+        };
+        let notification = format_run_notification(&ir.meta.name, repeat, 1, &result);
+        ExecuteOutcome {
+            done_message: json!({ "kind": "done", "runId": run_id, "result": result.to_json() }),
+            notification,
+        }
     };
 
     let assets = AssetStore::with_dir(store.assets_dir());
@@ -642,15 +1024,24 @@ fn execute(
             let saved = store
                 .save_run(record, &reporter.jsonl())
                 .unwrap_or_else(|_| run_id.to_string());
-            json!({ "kind": "done", "runId": saved, "result": result.to_json() })
+            let notification = format_run_notification(
+                &ir.meta.name,
+                repeat,
+                current_round.load(Ordering::Relaxed),
+                &result,
+            );
+            ExecuteOutcome {
+                done_message: json!({ "kind": "done", "runId": saved, "result": result.to_json() }),
+                notification,
+            }
         }
     }
 }
 
 #[tauri::command]
-pub fn run_stop(state: State<'_, AppState>) {
-    if let Some(stop) = state.run_slot.lock().unwrap().as_ref() {
-        stop.store(true, Ordering::Relaxed);
+pub fn run_stop(app: AppHandle, state: State<'_, AppState>) {
+    if let Some(script) = state.request_stop("ui") {
+        tray::set_run_status(&app, TrayRunStatus::Stopping { script });
     }
 }
 
@@ -666,7 +1057,8 @@ pub fn get_run(state: State<'_, AppState>, id: String) -> CmdResult<Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::export_file_name;
+    use super::{export_file_name, format_elapsed, format_run_notification};
+    use liverguard_engine::{RunResult, RunState};
 
     #[test]
     fn export_file_names_are_safe_on_both_platforms() {
@@ -677,5 +1069,48 @@ mod tests {
         );
         assert_eq!(export_file_name("  ..  "), "script.liverguard.json");
         assert_eq!(export_file_name(""), "script.liverguard.json");
+    }
+
+    #[test]
+    fn run_notification_formats_done_failed_and_skips_stopped() {
+        let done = RunResult {
+            state: RunState::Done,
+            step_count: 18,
+            error_code: None,
+            error_msg: None,
+            error_node: None,
+            started_at: 1000,
+            ended_at: 66_000,
+        };
+        let (title, body) = format_run_notification("契灵", 1, 1, &done).unwrap();
+        assert_eq!(title, "LiverGuard · 运行完成");
+        assert_eq!(body, "「契灵」已完成（共 18 步，用时 1 分 5 秒）");
+
+        let (_, multi_body) = format_run_notification("契灵", 5, 5, &done).unwrap();
+        assert!(multi_body.contains("共 5 轮"));
+
+        let failed = RunResult {
+            state: RunState::Failed,
+            step_count: 7,
+            error_code: Some("not_found".into()),
+            error_msg: Some("找不到目标 start".into()),
+            error_node: Some("n2".into()),
+            started_at: 1000,
+            ended_at: 4000,
+        };
+        let (title, body) = format_run_notification("契灵", 10, 3, &failed).unwrap();
+        assert_eq!(title, "LiverGuard · 运行失败");
+        assert_eq!(body, "「契灵」第 3/10 轮中止：找不到目标 start");
+
+        let stopped = RunResult {
+            state: RunState::Stopped,
+            ..done
+        };
+        assert!(format_run_notification("契灵", 1, 1, &stopped).is_none());
+
+        assert_eq!(format_elapsed(300), "<1 秒");
+        assert_eq!(format_elapsed(12_500), "12 秒");
+        assert_eq!(format_elapsed(120_000), "2 分");
+        assert_eq!(format_elapsed(3_660_000), "1 小时 1 分");
     }
 }

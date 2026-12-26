@@ -10,7 +10,13 @@ pub struct WindowRow {
 #[cfg(target_os = "macos")]
 mod imp {
     use super::*;
-    use liverguard_driver_mac::{permissions, window, MacDriver, SurfaceSelector};
+    use liverguard_driver_mac::{permissions, power, window, MacDriver, SurfaceSelector};
+
+    pub struct KeepAwakeGuard(#[allow(dead_code)] power::KeepAwakeGuard);
+
+    pub fn keep_awake(reason: &str) -> KeepAwakeGuard {
+        KeepAwakeGuard(power::KeepAwakeGuard::new(reason))
+    }
 
     fn selector(window: Option<&str>) -> SurfaceSelector {
         match window {
@@ -71,7 +77,13 @@ mod imp {
 #[cfg(windows)]
 mod imp {
     use super::*;
-    use liverguard_driver_win::{capture, window, SurfaceSelector, WinDriver};
+    use liverguard_driver_win::{capture, power, window, SurfaceSelector, WinDriver};
+
+    pub struct KeepAwakeGuard(#[allow(dead_code)] power::KeepAwakeGuard);
+
+    pub fn keep_awake(reason: &str) -> KeepAwakeGuard {
+        KeepAwakeGuard(power::KeepAwakeGuard::new(reason))
+    }
 
     fn selector(window: Option<&str>) -> SurfaceSelector {
         match window {
@@ -127,6 +139,12 @@ mod imp {
     use super::*;
     use anyhow::anyhow;
 
+    pub struct KeepAwakeGuard;
+
+    pub fn keep_awake(_reason: &str) -> KeepAwakeGuard {
+        KeepAwakeGuard
+    }
+
     pub fn make_driver(_window: Option<&str>) -> Result<Box<dyn Driver>> {
         Err(anyhow!(
             "this platform is not supported yet (macOS and Windows only)"
@@ -143,4 +161,4 @@ mod imp {
     }
 }
 
-pub use imp::{doctor_report, list_windows, make_driver};
+pub use imp::{doctor_report, keep_awake, list_windows, make_driver};

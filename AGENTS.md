@@ -89,6 +89,8 @@ scripts/mac-dev-build.sh # macOS 本机打包并用固定的自签名证书签�
 
 ## 提交前自检
 
+- 公开仓库红线：确认未提交任何密钥、私钥、`.env`、`auth.json`、`settings.json` 或个人真实线上域名；正式 API 地址只通过 GitHub Actions Variable `LIVERGUARD_API_BASE_URL` 注入，不写入源码。
+- 发版前更新 `CHANGELOG.md`（添加 `## [vX.Y.Z] - YYYY-MM-DD` 章节，按 `✨ 新功能` / `🛠 优化与修复` 写面向用户的中文说明），CI 推 tag 时会自动提取该章节作为 Release 正文。
 - `cargo test --workspace` 和 `pnpm typecheck && pnpm test` 通过。
 - 没有留下调试输出（`eprintln!("DEBUG ...")`、`console.log`）和临时文件。
 - 文档与代码一致，未验证的内容在 `DESIGN.md` 的“偏离与验证状况”里有如实记录。

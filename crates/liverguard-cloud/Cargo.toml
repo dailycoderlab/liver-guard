@@ -1,0 +1,20 @@
+[package]
+name = "liverguard-cloud"
+description = "LiverGuard online client: script sharing (upload, preview, import, revoke)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+liverguard-ir.workspace = true
+liverguard-store.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+ureq = "3"
+
+[dev-dependencies]
+tempfile = "3"
+sha2.workspace = true
+hex.workspace = true

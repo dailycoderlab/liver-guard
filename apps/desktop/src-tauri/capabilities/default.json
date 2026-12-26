@@ -7,6 +7,11 @@
     "core:default",
     "core:window:allow-destroy",
     "core:window:allow-close",
+    "core:window:allow-hide",
+    "core:window:allow-show",
+    "core:window:allow-unminimize",
+    "core:window:allow-set-focus",
+    "notification:default",
     "updater:default",
     "process:allow-restart"
   ]

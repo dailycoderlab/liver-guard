@@ -20,6 +20,7 @@
 
 pub mod capture;
 pub mod input;
+pub mod power;
 pub mod uia;
 pub mod window;
 

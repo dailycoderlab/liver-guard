@@ -374,6 +374,12 @@ export const useEditor = create<EditorState>()((set, get) => {
       } else if (message.kind === 'log') {
         const entry: LogEntry = { id: (logSeq += 1), ts: Date.now(), level: message.level, event: message.event, payload: message.payload };
         set({ logs: [...get().logs, entry].slice(-LOG_LIMIT) });
+      } else if (message.kind === 'stopping') {
+        const entry: LogEntry = { id: (logSeq += 1), ts: Date.now(), level: 'info', event: 'stop_requested', payload: { source: message.source } };
+        set((state) => ({
+          runStatus: state.runStatus === 'running' ? 'stopping' : state.runStatus,
+          logs: [...state.logs, entry].slice(-LOG_LIMIT),
+        }));
       } else {
         set({ runStatus: 'idle', lastResult: message.result });
       }

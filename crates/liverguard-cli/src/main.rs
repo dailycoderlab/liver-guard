@@ -323,11 +323,20 @@ fn run(store: &LocalStore, args: RunArgs, dry: bool) -> Result<ExitCode> {
     }
 
     // Failure alerts come from the settings the desktop app saved (same store, same file).
-    let alert = if args.no_notify {
-        None
+    let (alert, prevent_sleep) = if args.no_notify {
+        let prevent = store
+            .load_settings()
+            .map(|s| s.app.prevent_sleep)
+            .unwrap_or(true);
+        (None, prevent)
     } else {
-        Some(store.load_settings()?.notify).filter(|n| n.is_enabled())
+        let settings = store.load_settings()?;
+        (
+            Some(settings.notify).filter(|n| n.is_enabled()),
+            settings.app.prevent_sleep,
+        )
     };
+    let _keep_awake = prevent_sleep.then(|| platform::keep_awake("LiverGuard script running"));
     let run_id = uuid::Uuid::new_v4().simple().to_string();
     let sink: EventSink = Arc::new(print_event);
     let (result, reporter) = liverguard_engine::run_local(

@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { backend } from '@/api';
 import { Canvas } from '@/components/Canvas';
-import { DialogHost } from '@/components/Dialogs';
+import { confirmDialog, DialogHost } from '@/components/Dialogs';
 import { ImagePreviewHost } from '@/components/ImagePreview';
 import { Inspector } from '@/components/Inspector';
 import { LivePanel } from '@/components/LivePanel';
@@ -70,7 +70,7 @@ function useShortcuts() {
   }, []);
 }
 
-/** Ask before closing the window with unsaved edits. */
+/** Ask before quitting with an active run or unsaved edits. */
 function useCloseGuard() {
   useEffect(() => {
     if (!backend.native) {
@@ -81,12 +81,36 @@ function useCloseGuard() {
       return () => window.removeEventListener('beforeunload', onUnload);
     }
     let unlisten: (() => void) | undefined;
-    void import('@tauri-apps/api/window').then(async ({ getCurrentWindow }) => {
+    let active = false;
+    void Promise.all([import('@tauri-apps/api/event'), import('@tauri-apps/api/window')]).then(async ([{ listen }, { getCurrentWindow }]) => {
       const win = getCurrentWindow();
-      unlisten = await win.onCloseRequested(async (event) => {
-        if (!useEditor.getState().dirty) return;
-        event.preventDefault();
-        if (await resolveUnsaved()) await win.destroy();
+      unlisten = await listen('app-quit-requested', async () => {
+        if (active) return;
+        active = true;
+        try {
+          const { runStatus, dirty } = useEditor.getState();
+          if (runStatus === 'idle' && !dirty) {
+            await backend.quitApp();
+            return;
+          }
+          // Bring the window up only when we actually need the user to confirm.
+          await win.unminimize().catch(() => undefined);
+          await win.show().catch(() => undefined);
+          await win.setFocus().catch(() => undefined);
+          if (runStatus !== 'idle') {
+            const ok = await confirmDialog({
+              title: '脚本正在运行',
+              message: '退出 LiverGuard 会立即停止当前正在运行的脚本。确定退出？',
+              confirmText: '停止并退出',
+              danger: true,
+            });
+            if (!ok) return;
+          }
+          if (useEditor.getState().dirty && !(await resolveUnsaved())) return;
+          await backend.quitApp();
+        } finally {
+          active = false;
+        }
       });
     });
     return () => unlisten?.();
@@ -157,7 +181,7 @@ export function App() {
         </div>
       </div>
       {toast && (
-        <div className={cn('fixed bottom-6 left-1/2 z-[60] -translate-x-1/2 rounded-lg border px-4 py-2 shadow-xl', toast.tone === 'error' ? 'border-red-500/60 bg-red-950 text-red-100' : 'border-line bg-raised text-ink')}>{toast.text}</div>
+        <div className={cn('fixed bottom-6 left-1/2 z-[60] -translate-x-1/2 rounded-lg border px-4 py-2 shadow-xl', toast.tone === 'error' ? 'border-danger/60 bg-danger text-white' : 'border-line bg-raised text-ink')}>{toast.text}</div>
       )}
       <DialogHost />
       <ImagePreviewHost />

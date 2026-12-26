@@ -60,6 +60,15 @@ jobs:
             exit 1
           fi
 
+      - name: Production API base URL is configured
+        env:
+          LIVERGUARD_API_BASE_URL: ${{ vars.LIVERGUARD_API_BASE_URL }}
+        run: |
+          if [ -z "$LIVERGUARD_API_BASE_URL" ]; then
+            echo "The Actions variable LIVERGUARD_API_BASE_URL is not set (Settings -> Secrets and variables -> Actions -> Variables)." >&2
+            exit 1
+          fi
+
       - name: Tag matches the version in the project
         if: startsWith(github.ref, 'refs/tags/v')
         run: node scripts/ci/check-version.mjs "$GITHUB_REF_NAME"
@@ -170,6 +179,8 @@ jobs:
           # Signs the updater packages (not the installers). The key has no password.
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+          # Production API base URL baked into release builds from GitHub Actions repository variable.
+          LIVERGUARD_API_BASE_URL: ${{ vars.LIVERGUARD_API_BASE_URL }}
         run: |
           cargo_args=()
           if [ "$RUNNER_OS" = Windows ]; then
@@ -256,12 +267,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          notes_args=(--generate-notes)
+          if node scripts/ci/extract-changelog.mjs "$TAG" --changelog CHANGELOG.md --output release-notes.md; then
+            echo "Using release notes extracted from CHANGELOG.md for $TAG"
+            notes_args=(--notes-file release-notes.md)
+          else
+            echo "No section for $TAG in CHANGELOG.md; falling back to --generate-notes"
+          fi
+
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
+            if [ -f release-notes.md ]; then
+              gh release edit "$TAG" --notes-file release-notes.md
+            fi
           else
             gh release create "$TAG" dist/* \
               --draft \
               --title "LiverGuard $TAG" \
-              --notes-file .github/release-notes.md \
-              --generate-notes
+              "${notes_args[@]}"
           fi
