@@ -2242,7 +2242,7 @@ checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
 name = "liverguard-cli"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2260,7 +2260,7 @@ dependencies = [
 
 [[package]]
 name = "liverguard-cloud"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "hex",
  "liverguard-ir",
@@ -2275,7 +2275,7 @@ dependencies = [
 
 [[package]]
 name = "liverguard-desktop"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "liverguard-cloud",
@@ -2300,7 +2300,7 @@ dependencies = [
 
 [[package]]
 name = "liverguard-driver-mac"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "block2",
  "core-foundation 0.10.1",
@@ -2319,7 +2319,7 @@ dependencies = [
 
 [[package]]
 name = "liverguard-driver-win"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "liverguard-engine",
  "liverguard-ir",
@@ -2331,7 +2331,7 @@ dependencies = [
 
 [[package]]
 name = "liverguard-engine"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "liverguard-ir",
@@ -2347,7 +2347,7 @@ dependencies = [
 
 [[package]]
 name = "liverguard-ir"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "schemars 1.2.3",
  "serde",
@@ -2356,7 +2356,7 @@ dependencies = [
 
 [[package]]
 name = "liverguard-notify"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
  "hmac",
@@ -2369,7 +2369,7 @@ dependencies = [
 
 [[package]]
 name = "liverguard-store"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
  "hex",
@@ -2385,7 +2385,7 @@ dependencies = [
 
 [[package]]
 name = "liverguard-vision"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "hex",
  "liverguard-ir",

@@ -267,12 +267,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          notes_args=(--generate-notes)
+          if node scripts/ci/extract-changelog.mjs "$TAG" --changelog CHANGELOG.md --output release-notes.md; then
+            echo "Using release notes extracted from CHANGELOG.md for $TAG"
+            notes_args=(--notes-file release-notes.md)
+          else
+            echo "No section for $TAG in CHANGELOG.md; falling back to --generate-notes"
+          fi
+
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
+            if [ -f release-notes.md ]; then
+              gh release edit "$TAG" --notes-file release-notes.md
+            fi
           else
             gh release create "$TAG" dist/* \
               --draft \
               --title "LiverGuard $TAG" \
-              --notes-file .github/release-notes.md \
-              --generate-notes
+              "${notes_args[@]}"
           fi
