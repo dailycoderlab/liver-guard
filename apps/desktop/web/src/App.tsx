@@ -13,6 +13,7 @@ import { PermissionGate } from '@/components/PermissionGate';
 import { ScriptsPanel } from '@/components/ScriptsPanel';
 import { TargetsPanel } from '@/components/TargetsPanel';
 import { TopBar } from '@/components/TopBar';
+import { UpdateDialog } from '@/components/UpdateDialog';
 import { Empty } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { MIN_CENTER_HEIGHT, MIN_CENTER_WIDTH } from '@/lib/layout';
@@ -219,6 +220,7 @@ export function App() {
       )}
       <DialogHost />
       <ImagePreviewHost />
+      <UpdateDialog />
       <ImportShareDialog
         open={importShareDialog.open}
         initialInput={importShareDialog.initialInput}

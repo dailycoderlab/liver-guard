@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { backend, type UpdateInfo } from '@/api';
+import { backend, type UpdateInfo, type UpdateProgress } from '@/api';
 
 /** Where the in-app update is: nothing known, a newer version waiting, or one being installed. */
 export type UpdateState =
@@ -7,7 +7,7 @@ export type UpdateState =
   | { phase: 'checking' }
   | { phase: 'available'; info: UpdateInfo }
   /** The app restarts when the install finishes, so there is no "done" phase. */
-  | { phase: 'installing'; info: UpdateInfo }
+  | { phase: 'installing'; info: UpdateInfo; progress: UpdateProgress }
   /** `info` is kept when an install failed, so the user can try again without checking again. */
   | { phase: 'error'; message: string; info?: UpdateInfo };
 
@@ -16,6 +16,7 @@ export type UpdateEvent =
   | { type: 'checkFinished'; info: UpdateInfo | null }
   | { type: 'checkFailed'; message: string }
   | { type: 'installStarted' }
+  | { type: 'installProgress'; progress: UpdateProgress }
   | { type: 'installFailed'; message: string };
 
 /** Pure state machine; the store below only feeds it events. */
@@ -30,8 +31,12 @@ export function reduceUpdate(state: UpdateState, event: UpdateEvent): UpdateStat
     case 'checkFailed':
       return state.phase === 'installing' ? state : { phase: 'error', message: event.message };
     case 'installStarted':
-      if (state.phase === 'available') return { phase: 'installing', info: state.info };
-      return state.phase === 'error' && state.info ? { phase: 'installing', info: state.info } : state;
+      if (state.phase === 'available') return { phase: 'installing', info: state.info, progress: { stage: 'connecting' } };
+      return state.phase === 'error' && state.info
+        ? { phase: 'installing', info: state.info, progress: { stage: 'connecting' } }
+        : state;
+    case 'installProgress':
+      return state.phase === 'installing' ? { ...state, progress: event.progress } : state;
     case 'installFailed':
       return state.phase === 'installing' ? { phase: 'error', message: event.message, info: state.info } : state;
   }
@@ -44,6 +49,9 @@ export function updatableVersion(state: UpdateState): UpdateInfo | null {
 
 interface UpdateStore {
   state: UpdateState;
+  dialogOpen: boolean;
+  openDialog: () => void;
+  closeDialog: () => void;
   /** Never rejects: a failed check becomes the `error` state. */
   check: () => Promise<void>;
   install: () => Promise<void>;
@@ -55,6 +63,9 @@ export const useUpdate = create<UpdateStore>((set, get) => {
   const dispatch = (event: UpdateEvent) => set((s) => ({ state: reduceUpdate(s.state, event) }));
   return {
     state: { phase: 'idle' },
+    dialogOpen: false,
+    openDialog: () => set({ dialogOpen: true }),
+    closeDialog: () => set({ dialogOpen: false }),
     async check() {
       if (get().state.phase === 'checking') return;
       dispatch({ type: 'checkStarted' });
@@ -70,7 +81,7 @@ export const useUpdate = create<UpdateStore>((set, get) => {
       dispatch({ type: 'installStarted' });
       if (get().state.phase !== 'installing') return;
       try {
-        await backend.installUpdate();
+        await backend.installUpdate((progress) => dispatch({ type: 'installProgress', progress }));
       } catch (error) {
         dispatch({ type: 'installFailed', message: message(error) });
       }

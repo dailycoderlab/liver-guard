@@ -130,6 +130,12 @@ export interface UpdateInfo {
   notes: string | null;
 }
 
+/** Progress reported while downloading and installing an in-app update. */
+export type UpdateProgress =
+  | { stage: 'connecting' }
+  | { stage: 'downloading'; downloaded: number; total: number | null }
+  | { stage: 'installing'; downloaded: number; total: number | null };
+
 export interface AuthUser {
   id: string;
   username: string;
@@ -267,5 +273,5 @@ export interface Backend {
   /** Ask the release feed for a newer version; null when this one is the latest. Rejects when the feed cannot be reached. */
   checkUpdate(): Promise<UpdateInfo | null>;
   /** Download and install the version `checkUpdate` found, then restart the app. */
-  installUpdate(): Promise<void>;
+  installUpdate(onProgress?: (progress: UpdateProgress) => void): Promise<void>;
 }
