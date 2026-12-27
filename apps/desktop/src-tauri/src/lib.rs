@@ -171,6 +171,9 @@ mod tests {
     fn ignores_unrelated_or_malformed_deep_links() {
         assert_eq!(extract_import_deep_link("liverguard://open"), None);
         assert_eq!(extract_import_deep_link("liverguard://import/bad"), None);
-        assert_eq!(extract_import_deep_link("https://example.com/s/BTAKHJHZ"), None);
+        assert_eq!(
+            extract_import_deep_link("https://example.com/s/BTAKHJHZ"),
+            None
+        );
     }
 }
