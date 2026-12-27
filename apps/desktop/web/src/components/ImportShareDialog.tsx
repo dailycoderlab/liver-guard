@@ -10,9 +10,13 @@ import { Button, Field, Input } from './ui';
 export function ImportShareDialog({
   open,
   onOpenChange,
+  initialInput = '',
+  triggerNonce = 0,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  initialInput?: string;
+  triggerNonce?: number;
 }) {
   const [input, setInput] = useState('');
   const [preview, setPreview] = useState<SharePreview | null>(null);
@@ -22,12 +26,32 @@ export function ImportShareDialog({
 
   useEffect(() => {
     if (!open) return;
-    setInput('');
+    const initial = initialInput.trim();
+    setInput(initial);
     setPreview(null);
     setError(null);
-    setLoading(false);
     setImporting(false);
-  }, [open]);
+    if (!initial) {
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    void backend
+      .sharePreview(initial)
+      .then((result) => {
+        if (!cancelled) setPreview(result);
+      })
+      .catch((e) => {
+        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, initialInput, triggerNonce]);
 
   const handleLookup = async () => {
     const trimmed = input.trim();

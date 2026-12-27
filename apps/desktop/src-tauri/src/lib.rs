@@ -5,11 +5,46 @@ mod platform;
 mod tray;
 
 use commands::*;
-use tauri::{Manager, RunEvent, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
+use tauri_plugin_deep_link::DeepLinkExt;
+
+/// Frontend signal emitted whenever a new `liverguard://` deep link arrives.
+pub const DEEP_LINK_EVENT: &str = "app-deep-link";
+
+/// Return a normalized `liverguard://import/<code>` URL when `raw` is a supported
+/// import deep link, or `None` for unrelated URLs.
+fn extract_import_deep_link(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    let prefix = "liverguard://import/";
+    if trimmed.len() <= prefix.len() || !trimmed[..prefix.len()].eq_ignore_ascii_case(prefix) {
+        return None;
+    }
+    let code = liverguard_cloud::parse_share_code(trimmed).ok()?;
+    Some(format!("liverguard://import/{code}"))
+}
+
+fn handle_deep_links<I, S>(app: &AppHandle, urls: I)
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    tray::show_main_window(app);
+    if let Some(link) = urls
+        .into_iter()
+        .find_map(|u| extract_import_deep_link(u.as_ref()))
+    {
+        app.state::<AppState>().set_pending_deep_link(link);
+        let _ = app.emit(DEEP_LINK_EVENT, ());
+    }
+}
 
 pub fn run() {
     platform::prepare_process();
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            tray::show_main_window(app);
+        }))
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         // In-app updates: the web app calls these plugins directly (src/api/tauri.ts).
@@ -19,6 +54,14 @@ pub fn run() {
         .manage(AppState::new())
         .setup(|app| {
             tray::init(app)?;
+            if let Ok(Some(urls)) = app.deep_link().get_current() {
+                handle_deep_links(app.handle(), urls.into_iter().map(|u| u.to_string()));
+            }
+            let handle = app.handle().clone();
+            app.deep_link().on_open_url(move |event| {
+                let urls: Vec<String> = event.urls().into_iter().map(|u| u.to_string()).collect();
+                handle_deep_links(&handle, urls);
+            });
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -64,6 +107,7 @@ pub fn run() {
             share_list_mine,
             share_delete,
             send_test_system_notification,
+            take_pending_deep_link,
             quit_app,
             delete_script,
             validate_ir,
@@ -101,4 +145,32 @@ pub fn run() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extracts_valid_import_deep_links() {
+        assert_eq!(
+            extract_import_deep_link("liverguard://import/btakhjhz"),
+            Some("liverguard://import/BTAKHJHZ".to_string())
+        );
+        assert_eq!(
+            extract_import_deep_link("LIVERGUARD://IMPORT/LG-BTAKHJHZ?from=web"),
+            Some("liverguard://import/BTAKHJHZ".to_string())
+        );
+        assert_eq!(
+            extract_import_deep_link("LiverGuard://Import/BTAKHJHZ/"),
+            Some("liverguard://import/BTAKHJHZ".to_string())
+        );
+    }
+
+    #[test]
+    fn ignores_unrelated_or_malformed_deep_links() {
+        assert_eq!(extract_import_deep_link("liverguard://open"), None);
+        assert_eq!(extract_import_deep_link("liverguard://import/bad"), None);
+        assert_eq!(extract_import_deep_link("https://example.com/s/BTAKHJHZ"), None);
+    }
 }

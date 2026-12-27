@@ -376,6 +376,9 @@ export const mockBackend: Backend = {
     const list = load<MyShareItem[]>(SHARES_KEY, []).filter((item) => item.code !== code);
     localStorage.setItem(SHARES_KEY, JSON.stringify(list));
   },
+  async takePendingDeepLink() {
+    return null;
+  },
   async sendTestSystemNotification() {
     await sleep(150);
     throw new Error('浏览器模拟后端不支持系统原生通知；请在桌面应用里测试');

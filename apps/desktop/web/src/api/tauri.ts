@@ -24,6 +24,7 @@ import type {
   SharePreview,
   ShareReceipt,
   Surface,
+  UpdateProgress,
   WindowInfo,
 } from './types';
 
@@ -85,6 +86,7 @@ export const tauriBackend: Backend = {
   shareImport: (input: string) => invoke<ScriptRecord>('share_import', { input }),
   shareListMine: () => invoke<MyShareItem[]>('share_list_mine'),
   shareDelete: (code: string) => invoke<void>('share_delete', { code }),
+  takePendingDeepLink: () => invoke<string | null>('take_pending_deep_link'),
   sendTestSystemNotification: () => invoke<void>('send_test_system_notification'),
   quitApp: () => invoke<void>('quit_app'),
   deleteScript: (id) => invoke<void>('delete_script', { id }),
@@ -144,9 +146,23 @@ export const tauriBackend: Backend = {
     const { version, currentVersion, body } = pendingUpdate;
     return { version, currentVersion, notes: body?.trim() || null };
   },
-  async installUpdate() {
+  async installUpdate(onProgress?: (progress: UpdateProgress) => void) {
     if (!pendingUpdate) throw new Error('没有可安装的更新，请先检查更新');
-    await pendingUpdate.downloadAndInstall();
+    let downloaded = 0;
+    let total: number | null = null;
+    onProgress?.({ stage: 'connecting' });
+    await pendingUpdate.downloadAndInstall((event) => {
+      if (event.event === 'Started') {
+        downloaded = 0;
+        total = event.data.contentLength ?? null;
+        onProgress?.({ stage: 'downloading', downloaded, total });
+      } else if (event.event === 'Progress') {
+        downloaded += event.data.chunkLength;
+        onProgress?.({ stage: 'downloading', downloaded, total });
+      } else if (event.event === 'Finished') {
+        onProgress?.({ stage: 'installing', downloaded, total });
+      }
+    });
     await relaunch();
   },
 };
