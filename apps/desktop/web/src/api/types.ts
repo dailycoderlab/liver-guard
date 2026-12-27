@@ -233,6 +233,8 @@ export interface Backend {
   shareImport(input: string): Promise<ScriptRecord>;
   shareListMine(): Promise<MyShareItem[]>;
   shareDelete(code: string): Promise<void>;
+  /** Consume the latest pending `liverguard://` deep-link URL, if any. */
+  takePendingDeepLink(): Promise<string | null>;
   /** Send a test OS-level desktop notification (prompts for permission when needed). */
   sendTestSystemNotification(): Promise<void>;
   /** Cleanly stop any active run and exit the desktop process. */

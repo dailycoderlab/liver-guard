@@ -3,6 +3,7 @@ import { backend } from '@/api';
 import { Canvas } from '@/components/Canvas';
 import { confirmDialog, DialogHost } from '@/components/Dialogs';
 import { ImagePreviewHost } from '@/components/ImagePreview';
+import { ImportShareDialog } from '@/components/ImportShareDialog';
 import { Inspector } from '@/components/Inspector';
 import { LivePanel } from '@/components/LivePanel';
 import { LogPanel } from '@/components/LogPanel';
@@ -117,6 +118,36 @@ function useCloseGuard() {
   }, []);
 }
 
+/** Open the share-import dialog when the OS launches or focuses the app with a `liverguard://` URL. */
+function useDeepLink() {
+  useEffect(() => {
+    if (!backend.native) return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    const consume = async () => {
+      const url = await backend.takePendingDeepLink().catch(() => null);
+      if (url && !disposed) {
+        useUi.getState().openImportShare(url);
+      }
+    };
+    void import('@tauri-apps/api/event').then(async ({ listen }) => {
+      const stop = await listen('app-deep-link', () => {
+        void consume();
+      });
+      if (disposed) {
+        stop();
+      } else {
+        unlisten = stop;
+        await consume();
+      }
+    });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+}
+
 export function App() {
   const leftTab = useUi((s) => s.leftTab);
   const rightTab = useUi((s) => s.rightTab);
@@ -125,10 +156,13 @@ export function App() {
   const rightWidth = useUi((s) => s.rightWidth);
   const bottomHeight = useUi((s) => s.bottomHeight);
   const toast = useUi((s) => s.toast);
+  const importShareDialog = useUi((s) => s.importShareDialog);
+  const closeImportShare = useUi((s) => s.closeImportShare);
   const set = useUi((s) => s.set);
   const scriptId = useEditor((s) => s.scriptId);
   useShortcuts();
   useCloseGuard();
+  useDeepLink();
 
   return (
     <PermissionGate>
@@ -185,6 +219,14 @@ export function App() {
       )}
       <DialogHost />
       <ImagePreviewHost />
+      <ImportShareDialog
+        open={importShareDialog.open}
+        initialInput={importShareDialog.initialInput}
+        triggerNonce={importShareDialog.nonce}
+        onOpenChange={(open) => {
+          if (!open) closeImportShare();
+        }}
+      />
     </PermissionGate>
   );
 }

@@ -4,15 +4,14 @@ import { cn } from '@/lib/cn';
 import { createScript, deleteScript, duplicateScript, exportScript, importScript, openScript, refreshScripts, renameScript } from '@/store/actions';
 import { useEditor } from '@/store/editor';
 import { useUi } from '@/store/ui';
-import { ImportShareDialog } from './ImportShareDialog';
 import { ShareDialog } from './ShareDialog';
 import { Button, Empty } from './ui';
 
 export function ScriptsPanel() {
   const scripts = useUi((s) => s.scripts);
+  const openImportShare = useUi((s) => s.openImportShare);
   const current = useEditor((s) => s.scriptId);
   const [shareTarget, setShareTarget] = useState<{ id: string; name: string } | null>(null);
-  const [importShareOpen, setImportShareOpen] = useState(false);
   useEffect(() => void refreshScripts(), []);
 
   return (
@@ -24,7 +23,7 @@ export function ScriptsPanel() {
         <Button onClick={importScript} title="从文件导入脚本（含模板图片），作为新脚本添加">
           <Upload size={14} /> 导入
         </Button>
-        <Button onClick={() => setImportShareOpen(true)} title="通过分享码或分享链接在线导入脚本">
+        <Button onClick={() => openImportShare()} title="通过分享码或分享链接在线导入脚本">
           <Link2 size={14} />
         </Button>
       </div>
@@ -98,7 +97,6 @@ export function ScriptsPanel() {
         scriptName={shareTarget?.name ?? ''}
         onClose={() => setShareTarget(null)}
       />
-      <ImportShareDialog open={importShareOpen} onOpenChange={setImportShareOpen} />
     </div>
   );
 }

@@ -192,11 +192,11 @@ pub fn parse_share_code(input: &str) -> Result<String> {
     }
 
     let without_query = trimmed.split(['?', '#']).next().unwrap_or(trimmed);
-    let candidate = if let Some(rest) = without_query
-        .strip_prefix("liverguard://import/")
-        .or_else(|| without_query.strip_prefix("LIVERGUARD://IMPORT/"))
+    let deep_prefix = "liverguard://import/";
+    let candidate = if without_query.len() >= deep_prefix.len()
+        && without_query[..deep_prefix.len()].eq_ignore_ascii_case(deep_prefix)
     {
-        rest.trim_matches('/')
+        without_query[deep_prefix.len()..].trim_matches('/')
     } else if without_query.starts_with("http://") || without_query.starts_with("https://") {
         let path = without_query.trim_end_matches('/');
         path.rsplit('/').next().unwrap_or("")

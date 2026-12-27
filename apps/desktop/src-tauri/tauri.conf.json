@@ -26,6 +26,11 @@
     }
   },
   "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["liverguard"]
+      }
+    },
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEU0MzEzRURGQjUxQTlGMDcKUldRSG54cTEzejR4NU1ON2MvNnExS3hhdG9QKy9QdC8yQjc4RXMxNnpvOHRDMzMrdXM2cXFTaUMK",
       "endpoints": ["https://github.com/dailycoderlab/liver-guard/releases/latest/download/latest.json"],

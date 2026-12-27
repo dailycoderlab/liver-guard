@@ -70,6 +70,7 @@ pub struct AppState {
     run_slot: Arc<Mutex<Option<ActiveRun>>>,
     run_thread: Arc<Mutex<Option<JoinHandle<()>>>>,
     exiting: AtomicBool,
+    pending_deep_link: Mutex<Option<String>>,
 }
 
 impl AppState {
@@ -83,6 +84,7 @@ impl AppState {
             run_slot: Arc::new(Mutex::new(None)),
             run_thread: Arc::new(Mutex::new(None)),
             exiting: AtomicBool::new(false),
+            pending_deep_link: Mutex::new(None),
         }
     }
 
@@ -104,6 +106,14 @@ impl AppState {
 
     pub fn mark_exiting(&self) {
         self.exiting.store(true, Ordering::Release);
+    }
+
+    pub fn set_pending_deep_link(&self, url: String) {
+        *self.pending_deep_link.lock().unwrap() = Some(url);
+    }
+
+    pub fn take_pending_deep_link(&self) -> Option<String> {
+        self.pending_deep_link.lock().unwrap().take()
     }
 
     pub fn close_to_tray(&self) -> bool {
@@ -456,6 +466,12 @@ pub async fn send_test_system_notification(app: AppHandle) -> CmdResult<()> {
         )
     })
     .await
+}
+
+/// Consume the latest pending deep-link URL received on cold start or while running.
+#[tauri::command]
+pub fn take_pending_deep_link(state: State<'_, AppState>) -> Option<String> {
+    state.take_pending_deep_link()
 }
 
 /// Cleanly stop any live preview and active script run, then terminate the process.

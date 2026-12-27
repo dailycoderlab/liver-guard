@@ -85,6 +85,7 @@ export const tauriBackend: Backend = {
   shareImport: (input: string) => invoke<ScriptRecord>('share_import', { input }),
   shareListMine: () => invoke<MyShareItem[]>('share_list_mine'),
   shareDelete: (code: string) => invoke<void>('share_delete', { code }),
+  takePendingDeepLink: () => invoke<string | null>('take_pending_deep_link'),
   sendTestSystemNotification: () => invoke<void>('send_test_system_notification'),
   quitApp: () => invoke<void>('quit_app'),
   deleteScript: (id) => invoke<void>('delete_script', { id }),

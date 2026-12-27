@@ -25,14 +25,18 @@ interface UiState extends PanelSizes {
   surfaceAttention: boolean;
   busy: string | null;
   toast: { id: number; text: string; tone: 'info' | 'error' } | null;
-  set: (patch: Partial<Omit<UiState, 'set' | 'notify' | 'setSize' | 'setTheme'>>) => void;
+  importShareDialog: { open: boolean; initialInput: string; nonce: number };
+  set: (patch: Partial<Omit<UiState, 'set' | 'notify' | 'setSize' | 'setTheme' | 'openImportShare' | 'closeImportShare'>>) => void;
   setTheme: (theme: Theme) => void;
   /** Resize a panel; `persist` writes the layout (done once, when a drag ends). */
   setSize: (key: keyof PanelSizes, value: number, persist?: boolean) => void;
   notify: (text: string, tone?: 'info' | 'error') => void;
+  openImportShare: (initialInput?: string) => void;
+  closeImportShare: () => void;
 }
 
 let toastId = 0;
+let importShareNonce = 0;
 
 export const useUi = create<UiState>()((set, get) => ({
   ...loadSizes(),
@@ -50,6 +54,7 @@ export const useUi = create<UiState>()((set, get) => ({
   surfaceAttention: false,
   busy: null,
   toast: null,
+  importShareDialog: { open: false, initialInput: '', nonce: 0 },
   set: (patch) => set(patch),
   setTheme: (theme) => {
     applyTheme(theme);
@@ -67,5 +72,12 @@ export const useUi = create<UiState>()((set, get) => ({
     const id = (toastId += 1);
     set({ toast: { id, text, tone } });
     setTimeout(() => set((s) => (s.toast?.id === id ? { toast: null } : {})), tone === 'error' ? 6000 : 2500);
+  },
+  openImportShare: (initialInput = '') => {
+    importShareNonce += 1;
+    set({ importShareDialog: { open: true, initialInput, nonce: importShareNonce } });
+  },
+  closeImportShare: () => {
+    set((s) => ({ importShareDialog: { ...s.importShareDialog, open: false } }));
   },
 }));
