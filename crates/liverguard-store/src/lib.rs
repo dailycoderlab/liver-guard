@@ -44,6 +44,38 @@ pub struct ScriptRecord {
     pub id: String,
     pub name: String,
     pub ir: IrDoc,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<ScriptOrigin>,
+}
+
+fn default_auto_update() -> bool {
+    true
+}
+
+/// Upstream source metadata attached to scripts imported from the Script Hub.
+/// Kept outside `IrDoc` so execution semantics and exported `.liverguard.json` files stay untouched.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScriptOrigin {
+    /// Source kind, currently `"hub"`.
+    pub source: String,
+    pub hub_id: String,
+    pub version: u32,
+    #[serde(default = "default_auto_update")]
+    pub auto_update: bool,
+    /// SHA-256 hex digest of the normalized `IrDoc` when imported or last synced.
+    pub base_hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ignored_version: Option<u32>,
+}
+
+/// Stable content digest of an `IrDoc` ignoring `meta.name`, so renaming a local copy
+/// does not falsely mark it as locally modified for Hub auto-update conflict detection.
+pub fn ir_content_hash(ir: &IrDoc) -> String {
+    let mut normalized = ir.clone();
+    normalized.meta.name.clear();
+    let bytes = serde_json::to_vec(&normalized).unwrap_or_default();
+    hex::encode(Sha256::digest(&bytes))
 }
 
 /// App-wide background, tray and desktop notification preferences.
@@ -136,9 +168,14 @@ pub struct ScriptBundle {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ScriptSummary {
     pub id: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<ScriptOrigin>,
+    #[serde(default)]
+    pub locally_modified: bool,
 }
 
 /// Logged-in user profile synced from Casdoor via `liver-guard-server`.
@@ -297,9 +334,16 @@ impl LocalStore {
                 .map_err(StoreError::from)
                 .and_then(|b| Ok(serde_json::from_slice::<ScriptRecord>(&b)?))
             {
+                let locally_modified = record
+                    .origin
+                    .as_ref()
+                    .map(|o| ir_content_hash(&record.ir) != o.base_hash)
+                    .unwrap_or(false);
                 scripts.push(ScriptSummary {
                     id: record.id,
                     name: record.name,
+                    origin: record.origin,
+                    locally_modified,
                 });
             }
         }
@@ -336,6 +380,29 @@ impl LocalStore {
             id: uuid::Uuid::new_v4().simple().to_string(),
             name: name.to_string(),
             ir,
+            origin: None,
+        };
+        let _guard = self.guard();
+        Self::write_json(&self.script_path(&record.id)?, &record)?;
+        Ok(record)
+    }
+
+    pub fn create_script_with_origin(
+        &self,
+        name: &str,
+        mut ir: IrDoc,
+        origin: Option<ScriptOrigin>,
+    ) -> Result<ScriptRecord> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(StoreError::Invalid("脚本名称不能为空".into()));
+        }
+        ir.meta.name = name.to_string();
+        let record = ScriptRecord {
+            id: uuid::Uuid::new_v4().simple().to_string(),
+            name: name.to_string(),
+            ir,
+            origin,
         };
         let _guard = self.guard();
         Self::write_json(&self.script_path(&record.id)?, &record)?;
@@ -374,6 +441,7 @@ impl LocalStore {
         record.id = uuid::Uuid::new_v4().simple().to_string();
         record.name = name.to_string();
         record.ir.meta.name = name.to_string();
+        record.origin = None;
         Self::write_json(&self.script_path(&record.id)?, &record)?;
         Ok(record)
     }
@@ -459,6 +527,100 @@ impl LocalStore {
         ir: IrDoc,
         assets: Vec<(String, Vec<u8>)>,
     ) -> Result<ScriptRecord> {
+        self.import_raw_assets_with_origin(name, ir, assets, None)
+    }
+
+    /// Validate an IR document and its raw PNG assets in memory, then store the assets and
+    /// create a brand-new script optionally tagged with upstream `origin` metadata.
+    pub fn import_raw_assets_with_origin(
+        &self,
+        name: &str,
+        ir: IrDoc,
+        assets: Vec<(String, Vec<u8>)>,
+        origin: Option<ScriptOrigin>,
+    ) -> Result<ScriptRecord> {
+        self.validate_and_store_assets(&ir, &assets)?;
+
+        let base = {
+            let name = name.trim();
+            if name.is_empty() {
+                "导入的脚本".to_string()
+            } else {
+                name.to_string()
+            }
+        };
+        let taken: Vec<String> = self.list_scripts()?.into_iter().map(|s| s.name).collect();
+        let mut final_name = base.clone();
+        let mut n = 1;
+        while taken.contains(&final_name) {
+            n += 1;
+            final_name = if n == 2 {
+                format!("{base}（导入）")
+            } else {
+                format!("{base}（导入 {}）", n - 1)
+            };
+        }
+        self.create_script_with_origin(&final_name, ir, origin)
+    }
+
+    /// Overwrite an existing local script with a newer Hub version while keeping its local id,
+    /// name and auto-update preference.
+    pub fn apply_hub_update(
+        &self,
+        id: &str,
+        mut ir: IrDoc,
+        assets: Vec<(String, Vec<u8>)>,
+        new_version: u32,
+    ) -> Result<ScriptRecord> {
+        self.validate_and_store_assets(&ir, &assets)?;
+        let base_hash = ir_content_hash(&ir);
+        let _guard = self.guard();
+        let mut record = self.read_script(id)?;
+        ir.meta.name = record.name.clone();
+        record.ir = ir;
+        if let Some(origin) = record.origin.as_mut() {
+            origin.version = new_version;
+            origin.base_hash = base_hash;
+            origin.ignored_version = None;
+        }
+        Self::write_json(&self.script_path(id)?, &record)?;
+        Ok(record)
+    }
+
+    /// Update `auto_update` or `ignored_version` on a Hub-origin script.
+    pub fn update_script_origin(
+        &self,
+        id: &str,
+        auto_update: Option<bool>,
+        ignored_version: Option<Option<u32>>,
+    ) -> Result<ScriptSummary> {
+        let _guard = self.guard();
+        let mut record = self.read_script(id)?;
+        let origin = record
+            .origin
+            .as_mut()
+            .ok_or_else(|| StoreError::Invalid("该脚本不是从脚本广场导入的".into()))?;
+        if let Some(flag) = auto_update {
+            origin.auto_update = flag;
+        }
+        if let Some(ignored) = ignored_version {
+            origin.ignored_version = ignored;
+        }
+        Self::write_json(&self.script_path(id)?, &record)?;
+        let locally_modified = record
+            .origin
+            .as_ref()
+            .map(|o| ir_content_hash(&record.ir) != o.base_hash)
+            .unwrap_or(false);
+        Ok(ScriptSummary {
+            id: record.id,
+            name: record.name,
+            origin: record.origin,
+            locally_modified,
+        })
+    }
+
+    fn validate_and_store_assets(&self, ir: &IrDoc, assets: &[(String, Vec<u8>)]) -> Result<()> {
         if ir.ir_version != liverguard_ir::IR_VERSION {
             return Err(StoreError::Invalid(format!(
                 "脚本的 IR 版本是 v{}，当前只支持 v{}",
@@ -468,7 +630,7 @@ impl LocalStore {
         }
 
         let mut provided = std::collections::HashSet::new();
-        for (sha, bytes) in &assets {
+        for (sha, bytes) in assets {
             Self::check_sha(sha)?;
             if !bytes.starts_with(PNG_MAGIC) {
                 return Err(StoreError::Invalid(format!(
@@ -493,30 +655,10 @@ impl LocalStore {
             }
         }
 
-        for (_, bytes) in &assets {
+        for (_, bytes) in assets {
             self.put_asset(bytes)?;
         }
-
-        let base = {
-            let name = name.trim();
-            if name.is_empty() {
-                "导入的脚本".to_string()
-            } else {
-                name.to_string()
-            }
-        };
-        let taken: Vec<String> = self.list_scripts()?.into_iter().map(|s| s.name).collect();
-        let mut final_name = base.clone();
-        let mut n = 1;
-        while taken.contains(&final_name) {
-            n += 1;
-            final_name = if n == 2 {
-                format!("{base}（导入）")
-            } else {
-                format!("{base}（导入 {}）", n - 1)
-            };
-        }
-        self.create_script(&final_name, ir)
+        Ok(())
     }
 
     pub fn delete_script(&self, id: &str) -> Result<()> {
@@ -983,5 +1125,55 @@ mod tests {
         store.clear_auth().unwrap();
         assert_eq!(store.load_auth().unwrap(), None);
         store.clear_auth().unwrap();
+    }
+
+    #[test]
+    fn hub_origin_tracks_modifications_and_applies_updates() {
+        let (_dir, store) = store();
+        let ir_v1 = IrDoc::empty("契灵");
+        let origin = ScriptOrigin {
+            source: "hub".into(),
+            hub_id: "1901234567890123456".into(),
+            version: 1,
+            auto_update: true,
+            base_hash: ir_content_hash(&ir_v1),
+            ignored_version: None,
+        };
+        let imported = store
+            .import_raw_assets_with_origin("契灵", ir_v1, vec![], Some(origin))
+            .unwrap();
+        let list = store.list_scripts().unwrap();
+        assert_eq!(list.len(), 1);
+        assert!(!list[0].locally_modified);
+        assert_eq!(list[0].origin.as_ref().unwrap().version, 1);
+
+        // Renaming must not falsely mark the script as locally modified.
+        store.rename_script(&imported.id, "我的契灵").unwrap();
+        let after_rename = store.list_scripts().unwrap();
+        assert!(!after_rename[0].locally_modified);
+
+        // Changing the IR content marks it as locally modified.
+        let mut edited = store.get_script(&imported.id).unwrap().ir;
+        edited.meta.game = Some("本地调整".into());
+        store.save_script(&imported.id, edited).unwrap();
+        let after_edit = store.list_scripts().unwrap();
+        assert!(after_edit[0].locally_modified);
+
+        // Applying a Hub update resets locally_modified and bumps version while keeping local name.
+        let mut ir_v2 = IrDoc::empty("远端新标题");
+        ir_v2.meta.game = Some("v2 说明".into());
+        let updated = store
+            .apply_hub_update(&imported.id, ir_v2, vec![], 2)
+            .unwrap();
+        assert_eq!(updated.name, "我的契灵");
+        assert_eq!(updated.origin.as_ref().unwrap().version, 2);
+        assert!(!store.list_scripts().unwrap()[0].locally_modified);
+
+        // Toggling auto_update and ignored_version persists cleanly.
+        let toggled = store
+            .update_script_origin(&imported.id, Some(false), Some(Some(3)))
+            .unwrap();
+        assert!(!toggled.origin.as_ref().unwrap().auto_update);
+        assert_eq!(toggled.origin.as_ref().unwrap().ignored_version, Some(3));
     }
 }

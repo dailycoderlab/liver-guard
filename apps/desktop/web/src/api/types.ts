@@ -14,15 +14,27 @@ export interface Bounds extends Rect {
   scale: number;
 }
 
+export interface ScriptOrigin {
+  source: string;
+  hubId: string;
+  version: number;
+  autoUpdate: boolean;
+  baseHash: string;
+  ignoredVersion?: number | null;
+}
+
 export interface ScriptSummary {
   id: string;
   name: string;
+  origin?: ScriptOrigin | null;
+  locallyModified?: boolean;
 }
 
 export interface ScriptRecord {
   id: string;
   name: string;
   ir: IrDoc;
+  origin?: ScriptOrigin | null;
 }
 
 export interface WindowInfo {
@@ -206,6 +218,84 @@ export interface SharePreview {
   expiresAt: string | null;
 }
 
+export interface HubAssetInfo {
+  sha256: string;
+  url: string;
+  sizeBytes: number;
+  width: number;
+  height: number;
+}
+
+export interface HubScriptSummary {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorAvatar: string;
+  title: string;
+  description: string;
+  tags: string[];
+  version: number;
+  changelog: string;
+  irVersion: number;
+  nodeCount: number;
+  targetCount: number;
+  resolutionHint: string;
+  downloadCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HubScriptList {
+  items: HubScriptSummary[];
+  total: number;
+  page: number;
+  pageSize: number;
+  tags: string[];
+}
+
+export interface HubScriptDetail extends HubScriptSummary {
+  compatible: boolean;
+  ir: IrDoc;
+  assets: HubAssetInfo[];
+}
+
+export interface PublishHubInput {
+  scriptId: string;
+  hubId?: string | null;
+  title: string;
+  description: string;
+  tags: string[];
+  resolutionHint: string;
+  changelog: string;
+}
+
+export interface HubAutoUpdatedItem {
+  localScriptId: string;
+  localScriptName: string;
+  hubId: string;
+  fromVersion: number;
+  toVersion: number;
+}
+
+export interface HubUpdateCandidate {
+  localScriptId: string;
+  localScriptName: string;
+  hubId: string;
+  currentVersion: number;
+  latestVersion: number;
+  title: string;
+  changelog: string;
+  compatible: boolean;
+  locallyModified: boolean;
+  autoUpdate: boolean;
+  ignored: boolean;
+}
+
+export interface HubSyncReport {
+  autoUpdated: HubAutoUpdatedItem[];
+  pending: HubUpdateCandidate[];
+}
+
 export interface Backend {
   /** `true` when talking to the real Rust core, `false` for the in-browser stand-in. */
   readonly native: boolean;
@@ -239,6 +329,15 @@ export interface Backend {
   shareImport(input: string): Promise<ScriptRecord>;
   shareListMine(): Promise<MyShareItem[]>;
   shareDelete(code: string): Promise<void>;
+  hubList(params?: { q?: string; tag?: string; sort?: 'updated' | 'popular'; page?: number; pageSize?: number }): Promise<HubScriptList>;
+  hubDetail(id: string): Promise<HubScriptDetail>;
+  hubListMine(): Promise<HubScriptSummary[]>;
+  hubPublish(input: PublishHubInput): Promise<HubScriptSummary>;
+  hubDelete(id: string): Promise<void>;
+  hubImport(id: string, autoUpdate?: boolean): Promise<ScriptRecord>;
+  hubSyncCheck(allowAutoApply?: boolean): Promise<HubSyncReport>;
+  hubApplyUpdate(localScriptId: string): Promise<ScriptRecord>;
+  scriptSetOrigin(id: string, patch: { autoUpdate?: boolean; ignoredVersion?: number | null }): Promise<ScriptSummary>;
   /** Consume the latest pending `liverguard://` deep-link URL, if any. */
   takePendingDeepLink(): Promise<string | null>;
   /** Send a test OS-level desktop notification (prompts for permission when needed). */

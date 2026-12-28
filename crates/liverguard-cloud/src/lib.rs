@@ -7,7 +7,9 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use liverguard_ir::{IrDoc, IR_VERSION};
-use liverguard_store::{AuthSession, AuthUser, LocalStore, ScriptRecord};
+use liverguard_store::{
+    ir_content_hash, AuthSession, AuthUser, LocalStore, ScriptOrigin, ScriptRecord,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -131,6 +133,176 @@ pub struct SharePreview {
     pub expires_at: Option<String>,
 }
 
+// ----------------------------------------------------------------- hub types
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HubAssetInfo {
+    pub sha256: String,
+    pub url: String,
+    #[serde(default)]
+    pub size_bytes: u64,
+    #[serde(default)]
+    pub width: u32,
+    #[serde(default)]
+    pub height: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HubScriptSummary {
+    pub id: String,
+    #[serde(default)]
+    pub author_id: String,
+    #[serde(default)]
+    pub author_name: String,
+    #[serde(default)]
+    pub author_avatar: String,
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    pub version: u32,
+    #[serde(default)]
+    pub changelog: String,
+    pub ir_version: u32,
+    #[serde(default)]
+    pub node_count: usize,
+    #[serde(default)]
+    pub target_count: usize,
+    #[serde(default)]
+    pub resolution_hint: String,
+    #[serde(default)]
+    pub download_count: u64,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HubScriptList {
+    #[serde(default)]
+    pub items: Vec<HubScriptSummary>,
+    #[serde(default)]
+    pub total: u64,
+    #[serde(default)]
+    pub page: u32,
+    #[serde(default)]
+    pub page_size: u32,
+    #[serde(default)]
+    pub tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HubScriptDetail {
+    pub id: String,
+    #[serde(default)]
+    pub author_id: String,
+    #[serde(default)]
+    pub author_name: String,
+    #[serde(default)]
+    pub author_avatar: String,
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    pub version: u32,
+    #[serde(default)]
+    pub changelog: String,
+    pub ir_version: u32,
+    #[serde(default)]
+    pub compatible: bool,
+    #[serde(default)]
+    pub node_count: usize,
+    #[serde(default)]
+    pub target_count: usize,
+    #[serde(default)]
+    pub resolution_hint: String,
+    #[serde(default)]
+    pub download_count: u64,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub updated_at: String,
+    pub ir: Value,
+    #[serde(default)]
+    pub assets: Vec<HubAssetInfo>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublishHubInput {
+    pub script_id: String,
+    /// When `Some`, publishes a new version of that existing Hub script.
+    pub hub_id: Option<String>,
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub resolution_hint: String,
+    #[serde(default)]
+    pub changelog: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HubVersionInfo {
+    pub id: String,
+    pub version: u32,
+    pub title: String,
+    #[serde(default)]
+    pub changelog: String,
+    pub ir_version: u32,
+    #[serde(default)]
+    pub updated_at: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HubVersionCheckApiResponse {
+    #[serde(default)]
+    items: Vec<HubVersionInfo>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HubAutoUpdatedItem {
+    pub local_script_id: String,
+    pub local_script_name: String,
+    pub hub_id: String,
+    pub from_version: u32,
+    pub to_version: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HubUpdateCandidate {
+    pub local_script_id: String,
+    pub local_script_name: String,
+    pub hub_id: String,
+    pub current_version: u32,
+    pub latest_version: u32,
+    pub title: String,
+    pub changelog: String,
+    pub compatible: bool,
+    pub locally_modified: bool,
+    pub auto_update: bool,
+    pub ignored: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HubSyncReport {
+    pub auto_updated: Vec<HubAutoUpdatedItem>,
+    pub pending: Vec<HubUpdateCandidate>,
+}
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AssetCheckResponse {
@@ -479,6 +651,304 @@ impl ShareClient {
         clear_on_401(store, Err(parse_server_error(status, &body)))
     }
 
+    // ------------------------------------------------------------- script hub
+
+    /// Browse Script Hub scripts (public, no login required).
+    pub fn hub_list(
+        &self,
+        q: Option<&str>,
+        tag: Option<&str>,
+        sort: Option<&str>,
+        page: u32,
+        page_size: u32,
+    ) -> Result<HubScriptList> {
+        let mut params = vec![
+            format!("page={}", page.max(1)),
+            format!("pageSize={}", page_size.clamp(1, 50)),
+        ];
+        if let Some(q) = q.map(str::trim).filter(|s| !s.is_empty()) {
+            params.push(format!("q={}", encode_uri_component(q)));
+        }
+        if let Some(tag) = tag.map(str::trim).filter(|s| !s.is_empty()) {
+            params.push(format!("tag={}", encode_uri_component(tag)));
+        }
+        if let Some(sort) = sort.map(str::trim).filter(|s| !s.is_empty()) {
+            params.push(format!("sort={}", encode_uri_component(sort)));
+        }
+        let url = format!("{}/api/hub/scripts?{}", self.base_url, params.join("&"));
+        self.get_json(&url, None)
+    }
+
+    /// Fetch full Hub script detail including IR and signed thumbnail URLs (public).
+    pub fn hub_detail(&self, id: &str) -> Result<HubScriptDetail> {
+        let clean = validate_hub_id(id)?;
+        let url = format!("{}/api/hub/scripts/{clean}?mode=preview", self.base_url);
+        let mut detail: HubScriptDetail = self.get_json(&url, None)?;
+        detail.compatible = detail.ir_version == IR_VERSION;
+        Ok(detail)
+    }
+
+    /// List Hub scripts published by the currently logged-in user.
+    pub fn hub_list_mine(&self, store: &LocalStore) -> Result<Vec<HubScriptSummary>> {
+        let token = require_token(store)?;
+        let url = format!("{}/api/hub/mine", self.base_url);
+        clear_on_401(store, self.get_json(&url, Some(&token)))
+    }
+
+    /// Publish a local script to the Hub, or push a new version of an existing Hub script.
+    pub fn hub_publish(
+        &self,
+        store: &LocalStore,
+        input: PublishHubInput,
+    ) -> Result<HubScriptSummary> {
+        let token = require_token(store)?;
+        let title = input.title.trim();
+        if title.is_empty() {
+            return Err(CloudError::Invalid("脚本标题不能为空".into()));
+        }
+
+        let record = store.get_script(&input.script_id)?;
+        let hashes = self.upload_missing_assets(store, &record.ir, &token)?;
+
+        let tags: Vec<String> = input
+            .tags
+            .into_iter()
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
+            .take(10)
+            .collect();
+
+        let payload = serde_json::json!({
+            "title": title,
+            "description": input.description.trim(),
+            "tags": tags,
+            "resolutionHint": input.resolution_hint.trim(),
+            "changelog": input.changelog.trim(),
+            "irVersion": record.ir.ir_version,
+            "nodeCount": record.ir.flow.nodes.len(),
+            "targetCount": record.ir.targets.len(),
+            "ir": record.ir,
+            "assetHashes": hashes,
+        });
+
+        if let Some(hub_id) = input
+            .hub_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let clean = validate_hub_id(hub_id)?;
+            let url = format!("{}/api/hub/scripts/{clean}", self.base_url);
+            self.put_json_auth(store, &url, &payload, &token)
+        } else {
+            let url = format!("{}/api/hub/scripts", self.base_url);
+            self.post_json_auth(store, &url, &payload, &token)
+        }
+    }
+
+    /// Unpublish (soft-delete) a Hub script owned by the logged-in user.
+    pub fn hub_delete(&self, store: &LocalStore, id: &str) -> Result<()> {
+        let token = require_token(store)?;
+        let clean = validate_hub_id(id)?;
+        let url = format!("{}/api/hub/scripts/{clean}", self.base_url);
+        let mut resp = self
+            .agent
+            .delete(&url)
+            .header("Authorization", &format!("Bearer {token}"))
+            .call()
+            .map_err(|e| CloudError::Network(network_hint(&e)))?;
+        let status = resp.status().as_u16();
+        if (200..300).contains(&status) || status == 404 {
+            return Ok(());
+        }
+        let body = resp.body_mut().read_to_string().unwrap_or_default();
+        clear_on_401(store, Err(parse_server_error(status, &body)))
+    }
+
+    /// Download missing assets and import a Hub script as a new local script with `origin` metadata.
+    pub fn hub_import(
+        &self,
+        store: &LocalStore,
+        id: &str,
+        auto_update: bool,
+    ) -> Result<ScriptRecord> {
+        let (detail, ir, downloaded) = self.fetch_hub_import_bundle(store, id)?;
+        let origin = ScriptOrigin {
+            source: "hub".to_string(),
+            hub_id: detail.id.clone(),
+            version: detail.version,
+            auto_update,
+            base_hash: ir_content_hash(&ir),
+            ignored_version: None,
+        };
+        let record =
+            store.import_raw_assets_with_origin(&detail.title, ir, downloaded, Some(origin))?;
+        Ok(record)
+    }
+
+    /// Pull the latest version from Hub and overwrite an existing local Hub-origin script.
+    pub fn hub_apply_update(
+        &self,
+        store: &LocalStore,
+        local_script_id: &str,
+    ) -> Result<ScriptRecord> {
+        let existing = store.get_script(local_script_id)?;
+        let origin = existing
+            .origin
+            .as_ref()
+            .filter(|o| o.source == "hub")
+            .ok_or_else(|| CloudError::Invalid("该脚本不是从脚本广场导入的".into()))?;
+        let (detail, ir, downloaded) = self.fetch_hub_import_bundle(store, &origin.hub_id)?;
+        let updated = store.apply_hub_update(local_script_id, ir, downloaded, detail.version)?;
+        Ok(updated)
+    }
+
+    /// Check all locally imported Hub scripts for newer upstream versions.
+    /// Unmodified scripts with `auto_update = true` are updated automatically when `allow_auto_apply` is true.
+    /// Modified scripts or scripts with `auto_update = false` are never overwritten silently and are returned in `pending`.
+    pub fn hub_sync_check(
+        &self,
+        store: &LocalStore,
+        allow_auto_apply: bool,
+    ) -> Result<HubSyncReport> {
+        let scripts = store.list_scripts()?;
+        let hub_scripts: Vec<_> = scripts
+            .into_iter()
+            .filter(|s| s.origin.as_ref().is_some_and(|o| o.source == "hub"))
+            .collect();
+        if hub_scripts.is_empty() {
+            return Ok(HubSyncReport::default());
+        }
+
+        let mut ids: Vec<String> = hub_scripts
+            .iter()
+            .filter_map(|s| s.origin.as_ref().map(|o| o.hub_id.clone()))
+            .collect();
+        ids.sort();
+        ids.dedup();
+
+        let url = format!("{}/api/hub/versions/check", self.base_url);
+        let resp: HubVersionCheckApiResponse =
+            self.post_json(&url, &serde_json::json!({ "ids": ids }), None)?;
+        let remote_by_id: BTreeMap<String, HubVersionInfo> = resp
+            .items
+            .into_iter()
+            .map(|item| (item.id.clone(), item))
+            .collect();
+
+        let mut report = HubSyncReport::default();
+        for summary in hub_scripts {
+            let Some(origin) = summary.origin.as_ref() else {
+                continue;
+            };
+            let Some(remote) = remote_by_id.get(&origin.hub_id) else {
+                continue;
+            };
+            if remote.version <= origin.version {
+                continue;
+            }
+            let compatible = remote.ir_version == IR_VERSION;
+            let ignored = origin.ignored_version == Some(remote.version);
+
+            if allow_auto_apply && origin.auto_update && !summary.locally_modified && compatible {
+                if let Ok(updated) = self.hub_apply_update(store, &summary.id) {
+                    report.auto_updated.push(HubAutoUpdatedItem {
+                        local_script_id: updated.id,
+                        local_script_name: updated.name,
+                        hub_id: origin.hub_id.clone(),
+                        from_version: origin.version,
+                        to_version: remote.version,
+                    });
+                    continue;
+                }
+            }
+
+            report.pending.push(HubUpdateCandidate {
+                local_script_id: summary.id,
+                local_script_name: summary.name,
+                hub_id: origin.hub_id.clone(),
+                current_version: origin.version,
+                latest_version: remote.version,
+                title: remote.title.clone(),
+                changelog: remote.changelog.clone(),
+                compatible,
+                locally_modified: summary.locally_modified,
+                auto_update: origin.auto_update,
+                ignored,
+            });
+        }
+        Ok(report)
+    }
+
+    fn upload_missing_assets(
+        &self,
+        store: &LocalStore,
+        ir: &IrDoc,
+        token: &str,
+    ) -> Result<Vec<String>> {
+        let mut assets_bytes: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+        for sha in ir.asset_hashes() {
+            if assets_bytes.contains_key(&sha) {
+                continue;
+            }
+            let bytes = store.read_asset(&sha).map_err(|e| match e {
+                liverguard_store::StoreError::NotFound(_) => CloudError::Invalid(format!(
+                    "模板素材 {} 缺失，无法发布",
+                    &sha[..sha.len().min(8)]
+                )),
+                other => CloudError::Store(other),
+            })?;
+            assets_bytes.insert(sha, bytes);
+        }
+        let hashes: Vec<String> = assets_bytes.keys().cloned().collect();
+        if !hashes.is_empty() {
+            let check_url = format!("{}/api/v1/assets/check", self.base_url);
+            let check_resp: AssetCheckResponse = self.post_json_auth(
+                store,
+                &check_url,
+                &serde_json::json!({ "hashes": hashes }),
+                token,
+            )?;
+            for sha in check_resp.missing {
+                let bytes = assets_bytes
+                    .get(&sha)
+                    .ok_or_else(|| CloudError::Invalid(format!("服务端请求了未知素材 {sha}")))?;
+                let put_url = format!("{}/api/v1/assets/{sha}", self.base_url);
+                self.put_png(store, &put_url, bytes, token)?;
+            }
+        }
+        Ok(hashes)
+    }
+
+    fn fetch_hub_import_bundle(
+        &self,
+        store: &LocalStore,
+        id: &str,
+    ) -> Result<(HubScriptDetail, IrDoc, Vec<(String, Vec<u8>)>)> {
+        let clean = validate_hub_id(id)?;
+        let url = format!("{}/api/hub/scripts/{clean}?mode=import", self.base_url);
+        let mut detail: HubScriptDetail = self.get_json(&url, None)?;
+        detail.compatible = detail.ir_version == IR_VERSION;
+        if detail.ir_version != IR_VERSION {
+            return Err(CloudError::Invalid(format!(
+                "脚本的 IR 版本是 v{}，当前客户端只支持 v{}",
+                detail.ir_version, IR_VERSION
+            )));
+        }
+        let ir: IrDoc = serde_json::from_value(detail.ir.clone())
+            .map_err(|e| CloudError::Invalid(format!("远端脚本内容无法解析：{e}")))?;
+
+        let mut downloaded: Vec<(String, Vec<u8>)> = Vec::new();
+        for asset in &detail.assets {
+            if store.asset_path(&asset.sha256)?.exists() {
+                continue;
+            }
+            let bytes = self.download_bytes(&asset.url)?;
+            downloaded.push((asset.sha256.clone(), bytes));
+        }
+        Ok((detail, ir, downloaded))
+    }
+
     fn get_json<T: serde::de::DeserializeOwned>(
         &self,
         url: &str,
@@ -533,6 +1003,29 @@ impl ShareClient {
         token: &str,
     ) -> Result<T> {
         clear_on_401(store, self.post_json(url, payload, Some(token)))
+    }
+
+    fn put_json_auth<T: serde::de::DeserializeOwned>(
+        &self,
+        store: &LocalStore,
+        url: &str,
+        payload: &Value,
+        token: &str,
+    ) -> Result<T> {
+        let mut resp = self
+            .agent
+            .put(url)
+            .header("Content-Type", "application/json; charset=utf-8")
+            .header("Authorization", &format!("Bearer {token}"))
+            .send(payload.to_string())
+            .map_err(|e| CloudError::Network(network_hint(&e)))?;
+        let status = resp.status().as_u16();
+        let body = resp.body_mut().read_to_string().unwrap_or_default();
+        if !(200..300).contains(&status) {
+            return clear_on_401(store, Err(parse_server_error(status, &body)));
+        }
+        serde_json::from_str(&body)
+            .map_err(|e| CloudError::Invalid(format!("服务端响应格式异常：{e}")))
     }
 
     fn put_png(&self, store: &LocalStore, url: &str, bytes: &[u8], token: &str) -> Result<()> {
@@ -627,6 +1120,31 @@ fn network_hint(error: &ureq::Error) -> String {
     }
 }
 
+fn validate_hub_id(raw: &str) -> Result<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 32
+        || !trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err(CloudError::Invalid("无效的广场脚本标识".into()));
+    }
+    Ok(trimmed.to_string())
+}
+
+fn encode_uri_component(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for b in input.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -662,6 +1180,20 @@ mod tests {
                 .unwrap()
                 .base_url(),
             "http://127.0.0.1:8080"
+        );
+    }
+
+    #[test]
+    fn validates_hub_ids_and_encodes_query_values() {
+        assert_eq!(
+            validate_hub_id("1901234567890123456").unwrap(),
+            "1901234567890123456"
+        );
+        assert!(validate_hub_id("").is_err());
+        assert!(validate_hub_id("../escape").is_err());
+        assert_eq!(
+            encode_uri_component("契灵 a+b"),
+            "%E5%A5%91%E7%81%B5%20a%2Bb"
         );
     }
 }
