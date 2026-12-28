@@ -10,7 +10,8 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use liverguard_cloud::{
-    CreateShareInput, LoginPollResult, LoginSession, MyShareItem, ShareClient, SharePreview,
+    CreateShareInput, HubScriptDetail, HubScriptList, HubScriptSummary, HubSyncReport,
+    LoginPollResult, LoginSession, MyShareItem, PublishHubInput, ShareClient, SharePreview,
     ShareReceipt,
 };
 use liverguard_engine::{Driver, DriverError, EventSink, ProbeRow, RunEvent, RunResult, RunState};
@@ -453,6 +454,130 @@ pub async fn share_delete(state: State<'_, AppState>, code: String) -> CmdResult
         client.delete_share(&store, &code).map_err(err)
     })
     .await
+}
+
+#[tauri::command]
+pub async fn hub_list(
+    q: Option<String>,
+    tag: Option<String>,
+    sort: Option<String>,
+    page: Option<u32>,
+    page_size: Option<u32>,
+) -> CmdResult<HubScriptList> {
+    blocking(move || {
+        let client = cloud_client()?;
+        client
+            .hub_list(
+                q.as_deref(),
+                tag.as_deref(),
+                sort.as_deref(),
+                page.unwrap_or(1),
+                page_size.unwrap_or(20),
+            )
+            .map_err(err)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn hub_detail(id: String) -> CmdResult<HubScriptDetail> {
+    blocking(move || {
+        let client = cloud_client()?;
+        client.hub_detail(&id).map_err(err)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn hub_list_mine(state: State<'_, AppState>) -> CmdResult<Vec<HubScriptSummary>> {
+    let store = state.store.clone();
+    blocking(move || {
+        let client = cloud_client()?;
+        client.hub_list_mine(&store).map_err(err)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn hub_publish(
+    state: State<'_, AppState>,
+    input: PublishHubInput,
+) -> CmdResult<HubScriptSummary> {
+    let store = state.store.clone();
+    blocking(move || {
+        let client = cloud_client()?;
+        client.hub_publish(&store, input).map_err(err)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn hub_delete(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    let store = state.store.clone();
+    blocking(move || {
+        let client = cloud_client()?;
+        client.hub_delete(&store, &id).map_err(err)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn hub_import(
+    state: State<'_, AppState>,
+    id: String,
+    auto_update: Option<bool>,
+) -> CmdResult<ScriptRecord> {
+    let store = state.store.clone();
+    blocking(move || {
+        let client = cloud_client()?;
+        client
+            .hub_import(&store, &id, auto_update.unwrap_or(true))
+            .map_err(err)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn hub_sync_check(
+    state: State<'_, AppState>,
+    allow_auto_apply: Option<bool>,
+) -> CmdResult<HubSyncReport> {
+    let store = state.store.clone();
+    blocking(move || {
+        let client = cloud_client()?;
+        client
+            .hub_sync_check(&store, allow_auto_apply.unwrap_or(true))
+            .map_err(err)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn hub_apply_update(
+    state: State<'_, AppState>,
+    local_script_id: String,
+) -> CmdResult<ScriptRecord> {
+    let store = state.store.clone();
+    blocking(move || {
+        let client = cloud_client()?;
+        client
+            .hub_apply_update(&store, &local_script_id)
+            .map_err(err)
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn script_set_origin(
+    state: State<'_, AppState>,
+    id: String,
+    auto_update: Option<bool>,
+    ignored_version: Option<Option<u32>>,
+) -> CmdResult<ScriptSummary> {
+    state
+        .store
+        .update_script_origin(&id, auto_update, ignored_version)
+        .map_err(err)
 }
 
 #[tauri::command]

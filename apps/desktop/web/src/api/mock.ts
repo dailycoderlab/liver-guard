@@ -9,12 +9,17 @@ import type {
   Backend,
   CreateShareInput,
   FramePacket,
+  HubScriptDetail,
+  HubScriptList,
+  HubScriptSummary,
+  HubSyncReport,
   LoginPollResult,
   LoginSession,
   MyShareItem,
   NotifyConfig,
   PermissionInfo,
   ProbeRow,
+  PublishHubInput,
   Rect,
   RunDetail,
   RunMessage,
@@ -33,6 +38,7 @@ const NOTIFY_KEY = 'liverguard.mock.notify';
 const APP_KEY = 'liverguard.mock.app';
 const SHARES_KEY = 'liverguard.mock.shares';
 const AUTH_KEY = 'liverguard.mock.auth';
+const HUB_KEY = 'liverguard.mock.hub';
 const MOCK_DEFAULT_API = 'http://127.0.0.1:8080';
 const SCENE = { w: 960, h: 600 };
 const DEFAULT_APP_CONFIG: AppConfig = {
@@ -375,6 +381,136 @@ export const mockBackend: Backend = {
     if (!load<AuthUser | null>(AUTH_KEY, null)) throw new Error('请先登录账号');
     const list = load<MyShareItem[]>(SHARES_KEY, []).filter((item) => item.code !== code);
     localStorage.setItem(SHARES_KEY, JSON.stringify(list));
+  },
+  async hubList(params): Promise<HubScriptList> {
+    await sleep(150);
+    const all = load<HubScriptDetail[]>(HUB_KEY, []);
+    const q = (params?.q ?? '').trim().toLowerCase();
+    const tag = (params?.tag ?? '').trim();
+    const filtered = all.filter((item) => {
+      if (tag && !item.tags.includes(tag)) return false;
+      if (!q) return true;
+      return (
+        item.title.toLowerCase().includes(q) ||
+        item.description.toLowerCase().includes(q) ||
+        item.tags.some((t) => t.toLowerCase().includes(q))
+      );
+    });
+    const sorted = [...filtered].sort((a, b) =>
+      params?.sort === 'popular' ? b.downloadCount - a.downloadCount : b.updatedAt.localeCompare(a.updatedAt),
+    );
+    const page = Math.max(1, params?.page ?? 1);
+    const pageSize = Math.min(50, Math.max(1, params?.pageSize ?? 20));
+    const items = sorted.slice((page - 1) * pageSize, page * pageSize);
+    const tags = [...new Set(all.flatMap((i) => i.tags))].slice(0, 20);
+    return { items, total: sorted.length, page, pageSize, tags };
+  },
+  async hubDetail(id: string): Promise<HubScriptDetail> {
+    await sleep(120);
+    const found = load<HubScriptDetail[]>(HUB_KEY, []).find((item) => item.id === id);
+    if (!found) throw new Error('广场脚本不存在或已下架');
+    return found;
+  },
+  async hubListMine(): Promise<HubScriptSummary[]> {
+    const user = load<AuthUser | null>(AUTH_KEY, null);
+    if (!user) throw new Error('请先登录账号');
+    return load<HubScriptDetail[]>(HUB_KEY, []).filter((i) => i.authorId === user.id);
+  },
+  async hubPublish(input: PublishHubInput): Promise<HubScriptSummary> {
+    const user = load<AuthUser | null>(AUTH_KEY, null);
+    if (!user) throw new Error('请先登录账号');
+    const record = scripts().find((s) => s.id === input.scriptId);
+    if (!record) throw new Error('本地脚本不存在');
+    const list = load<HubScriptDetail[]>(HUB_KEY, []);
+    const now = new Date().toISOString();
+    if (input.hubId) {
+      const idx = list.findIndex((i) => i.id === input.hubId);
+      if (idx < 0) throw new Error('广场脚本不存在');
+      const prev = list[idx];
+      const next: HubScriptDetail = {
+        ...prev,
+        title: input.title.trim(),
+        description: input.description.trim(),
+        tags: input.tags,
+        resolutionHint: input.resolutionHint.trim(),
+        changelog: input.changelog.trim(),
+        version: prev.version + 1,
+        nodeCount: record.ir.flow.nodes.length,
+        targetCount: Object.keys(record.ir.targets).length,
+        ir: record.ir,
+        updatedAt: now,
+      };
+      list[idx] = next;
+      localStorage.setItem(HUB_KEY, JSON.stringify(list));
+      return next;
+    }
+    const created: HubScriptDetail = {
+      id: String(Date.now()),
+      authorId: user.id,
+      authorName: user.displayName || user.username,
+      authorAvatar: user.avatarUrl,
+      title: input.title.trim(),
+      description: input.description.trim(),
+      tags: input.tags,
+      version: 1,
+      changelog: input.changelog.trim(),
+      irVersion: record.ir.irVersion,
+      compatible: true,
+      nodeCount: record.ir.flow.nodes.length,
+      targetCount: Object.keys(record.ir.targets).length,
+      resolutionHint: input.resolutionHint.trim(),
+      downloadCount: 0,
+      createdAt: now,
+      updatedAt: now,
+      ir: record.ir,
+      assets: [],
+    };
+    localStorage.setItem(HUB_KEY, JSON.stringify([created, ...list]));
+    return created;
+  },
+  async hubDelete(id: string): Promise<void> {
+    if (!load<AuthUser | null>(AUTH_KEY, null)) throw new Error('请先登录账号');
+    const list = load<HubScriptDetail[]>(HUB_KEY, []).filter((i) => i.id !== id);
+    localStorage.setItem(HUB_KEY, JSON.stringify(list));
+  },
+  async hubImport(id: string, autoUpdate = true): Promise<ScriptRecord> {
+    const detail = await mockBackend.hubDetail(id);
+    const created = await mockBackend.createScript(detail.title);
+    const all = scripts();
+    const idx = all.findIndex((s) => s.id === created.id);
+    if (idx >= 0) {
+      all[idx] = {
+        ...all[idx],
+        ir: detail.ir,
+        origin: { source: 'hub', hubId: detail.id, version: detail.version, autoUpdate, baseHash: 'mock' },
+      };
+      saveScripts(all);
+      return all[idx];
+    }
+    return created;
+  },
+  async hubSyncCheck(): Promise<HubSyncReport> {
+    return { autoUpdated: [], pending: [] };
+  },
+  async hubApplyUpdate(localScriptId: string): Promise<ScriptRecord> {
+    const found = scripts().find((s) => s.id === localScriptId);
+    if (!found) throw new Error('脚本不存在');
+    return found;
+  },
+  async scriptSetOrigin(id, patch): Promise<ScriptSummary> {
+    const all = scripts();
+    const idx = all.findIndex((s) => s.id === id);
+    if (idx < 0 || !all[idx].origin) throw new Error('该脚本不是从脚本广场导入的');
+    all[idx] = {
+      ...all[idx],
+      origin: {
+        ...all[idx].origin!,
+        autoUpdate: patch.autoUpdate ?? all[idx].origin!.autoUpdate,
+        ignoredVersion: patch.ignoredVersion === undefined ? all[idx].origin!.ignoredVersion : patch.ignoredVersion,
+      },
+    };
+    saveScripts(all);
+    return { id: all[idx].id, name: all[idx].name, origin: all[idx].origin, locallyModified: false };
   },
   async takePendingDeepLink() {
     return null;

@@ -254,29 +254,6 @@ export function ShareDialog({
                 </div>
               )}
 
-              <div className="mb-3 rounded-lg border border-line bg-canvas/70 p-3">
-                <div className="flex items-center gap-1.5 text-xs font-medium text-ink">
-                  <ShieldAlert size={14} className="text-warn" />
-                  <span>隐私确认（待上传模板图片：{templateAssets.length} 张）</span>
-                </div>
-                <p className="mt-1 text-[11px] leading-4 text-mute">
-                  请确认以下模板截图不包含个人 UID、昵称、聊天内容等敏感信息（点击缩略图可放大）。应用设置与 Webhook 密钥绝不会随脚本上传。
-                </p>
-                {loading ? (
-                  <div className="mt-2 flex items-center gap-1.5 text-xs text-mute">
-                    <Loader2 size={13} className="animate-spin" /> 读取模板素材…
-                  </div>
-                ) : templateAssets.length === 0 ? (
-                  <div className="mt-2 text-[11px] text-mute">该脚本未引用模板图片。</div>
-                ) : (
-                  <div className="mt-2.5 flex flex-wrap gap-2">
-                    {templateAssets.map((item) => (
-                      <AssetThumb key={item.sha} name={item.name} sha={item.sha} />
-                    ))}
-                  </div>
-                )}
-              </div>
-
               <div className="flex flex-col gap-3">
                 <Field label="分享标题">
                   <Input value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} placeholder="给分享的脚本起个名字" />
@@ -311,6 +288,29 @@ export function ShareDialog({
                 <Field label="录制分辨率提示（可选）" hint="帮助他人判断跨机器是否需要重录模板，例如 1920x1080@2x">
                   <Input value={resolutionHint} maxLength={64} onChange={(e) => setResolutionHint(e.target.value)} placeholder="1920x1080@2x" />
                 </Field>
+
+                <div className="flex flex-col gap-2 rounded-lg border border-warn/35 bg-warn/5 p-3">
+                  <div className="flex items-center gap-1.5 text-xs font-medium text-warn">
+                    <ShieldAlert size={14} />
+                    <span>隐私检查：以下 {templateAssets.length} 张模板图片将随分享上传</span>
+                  </div>
+                  <p className="text-[11px] leading-4 text-mute">
+                    请确认截图不包含个人 UID、昵称、聊天内容等敏感信息（点击缩略图可放大）。应用设置与 Webhook 密钥绝不会随脚本上传。
+                  </p>
+                  {loading ? (
+                    <div className="flex items-center gap-1.5 pt-1 text-xs text-mute">
+                      <Loader2 size={13} className="animate-spin" /> 读取模板素材…
+                    </div>
+                  ) : templateAssets.length === 0 ? (
+                    <div className="text-[11px] text-mute">当前脚本未引用模板图片。</div>
+                  ) : (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {templateAssets.map((item) => (
+                        <AssetThumb key={item.sha} name={item.name} sha={item.sha} />
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
 
               {error && <p className="mt-3 break-all text-xs text-danger">{error}</p>}

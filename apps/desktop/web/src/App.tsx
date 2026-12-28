@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { backend } from '@/api';
 import { Canvas } from '@/components/Canvas';
 import { confirmDialog, DialogHost } from '@/components/Dialogs';
+import { HubView } from '@/components/HubView';
 import { ImagePreviewHost } from '@/components/ImagePreview';
 import { ImportShareDialog } from '@/components/ImportShareDialog';
 import { Inspector } from '@/components/Inspector';
@@ -19,6 +20,7 @@ import { cn } from '@/lib/cn';
 import { MIN_CENTER_HEIGHT, MIN_CENTER_WIDTH } from '@/lib/layout';
 import { resolveUnsaved, runScript, save } from '@/store/actions';
 import { useEditor } from '@/store/editor';
+import { useHub } from '@/store/hub';
 import { useUi, type LeftTab, type RightTab } from '@/store/ui';
 
 const LEFT_TABS: [LeftTab, string][] = [
@@ -150,6 +152,7 @@ function useDeepLink() {
 }
 
 export function App() {
+  const mainView = useUi((s) => s.mainView);
   const leftTab = useUi((s) => s.leftTab);
   const rightTab = useUi((s) => s.rightTab);
   const bottomOpen = useUi((s) => s.bottomOpen);
@@ -165,11 +168,20 @@ export function App() {
   useCloseGuard();
   useDeepLink();
 
+  useEffect(() => {
+    if (backend.native) {
+      void useHub.getState().syncHubScripts({ silent: true });
+    }
+  }, []);
+
   return (
     <PermissionGate>
       <div className="flex h-full flex-col">
         <TopBar />
-        <div className="flex min-h-0 flex-1">
+        {mainView === 'hub' ? (
+          <HubView />
+        ) : (
+          <div className="flex min-h-0 flex-1">
           <aside style={{ width: leftWidth, maxWidth: `calc(100vw - ${rightWidth + MIN_CENTER_WIDTH}px)` }} className="relative flex shrink-0 flex-col border-r border-line bg-panel">
             <Splitter edge="right" size="leftWidth" />
             <Tabs tabs={LEFT_TABS} value={leftTab} onChange={(v) => set({ leftTab: v })} />
@@ -213,7 +225,8 @@ export function App() {
               </div>
             </div>
           </aside>
-        </div>
+          </div>
+        )}
       </div>
       {toast && (
         <div className={cn('fixed bottom-6 left-1/2 z-[60] -translate-x-1/2 rounded-lg border px-4 py-2 shadow-xl', toast.tone === 'error' ? 'border-danger/60 bg-danger text-white' : 'border-line bg-raised text-ink')}>{toast.text}</div>
