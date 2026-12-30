@@ -1,8 +1,8 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { ArrowUpCircle, Bell, Cloud, Copy, Eye, EyeOff, Loader2, LogIn, LogOut, MonitorCog, Moon, Palette, RefreshCw, Send, Sun, Trash2, X } from 'lucide-react';
+import { ArrowUpCircle, Bell, Cloud, ExternalLink, Eye, EyeOff, Globe, Loader2, LogIn, LogOut, MonitorCog, Moon, Palette, Send, Share2, Sun, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { backend } from '@/api';
-import type { AppConfig, MyShareItem, NotifyChannel, NotifyConfig } from '@/api/types';
+import type { AppConfig, NotifyChannel, NotifyConfig } from '@/api/types';
 import { cn } from '@/lib/cn';
 import type { Theme } from '@/lib/theme';
 import { guarded } from '@/store/actions';
@@ -124,33 +124,13 @@ export function SettingsDialog({
   const [notifySaving, setNotifySaving] = useState(false);
   const [notifyError, setNotifyError] = useState<string | null>(null);
 
-  // Account & my shares
+  // Account & online portal
   const [cloudError, setCloudError] = useState<string | null>(null);
-  const [myShares, setMyShares] = useState<MyShareItem[]>([]);
-  const [sharesLoading, setSharesLoading] = useState(false);
-  const [deletingCode, setDeletingCode] = useState<string | null>(null);
-
-  const loadMyShares = async () => {
-    if (!useAuth.getState().user) {
-      setMyShares([]);
-      return;
-    }
-    setSharesLoading(true);
+  const openWebPortal = (path: string) => {
     setCloudError(null);
-    try {
-      const list = await backend.shareListMine();
-      setMyShares(list);
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      if (msg.includes('登录')) {
-        useAuth.getState().clearLocal();
-        setMyShares([]);
-      } else {
-        setCloudError(msg);
-      }
-    } finally {
-      setSharesLoading(false);
-    }
+    void backend.openWebPage(path).catch((e) => {
+      setCloudError(e instanceof Error ? e.message : String(e));
+    });
   };
 
   useEffect(() => {
@@ -174,15 +154,6 @@ export function SettingsDialog({
       setNotifyLoaded(true);
     });
   }, [open, initialTab]);
-
-  useEffect(() => {
-    if (!open || tab !== 'cloud') return;
-    if (user) {
-      void loadMyShares();
-    } else {
-      setMyShares([]);
-    }
-  }, [open, tab, user]);
 
   const patchApp = (next: Partial<AppConfig>) => {
     setAppConfig((c) => ({ ...c, ...next }));
@@ -244,20 +215,6 @@ export function SettingsDialog({
       setNotifyError(e instanceof Error ? e.message : String(e));
     } finally {
       setNotifySaving(false);
-    }
-  };
-
-  const revokeShare = async (code: string) => {
-    setDeletingCode(code);
-    setCloudError(null);
-    try {
-      await backend.shareDelete(code);
-      setMyShares((list) => list.filter((item) => item.code !== code));
-      useUi.getState().notify(`已撤回分享 LG-${code}`);
-    } catch (e) {
-      setCloudError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setDeletingCode(null);
     }
   };
 
@@ -529,61 +486,18 @@ export function SettingsDialog({
                 {authError && <p className="mb-2 break-all text-xs text-danger">{authError}</p>}
                 {cloudError && <p className="mb-2 break-all text-xs text-danger">{cloudError}</p>}
 
-                <div className="mt-1 flex min-h-0 flex-1 flex-col">
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="text-xs font-medium text-ink">我的分享（{myShares.length}）</span>
-                    {user && (
-                      <Button variant="ghost" disabled={sharesLoading} onClick={() => void loadMyShares()} title="刷新列表">
-                        <RefreshCw size={12} className={sharesLoading ? 'animate-spin' : ''} /> 刷新
-                      </Button>
-                    )}
+                <div className="mt-1 flex min-h-0 flex-1 flex-col gap-2.5">
+                  <p className="text-[11px] leading-5 text-mute">
+                    脚本广场浏览、分享记录管理与广场脚本下架已迁移至在线 Web 服务；桌面端保留本机脚本的分享/发布上传与一键导入能力。
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button onClick={() => openWebPortal('/me')}>
+                      <Share2 size={13} /> 在浏览器管理我的分享与发布 <ExternalLink size={11} className="opacity-65" />
+                    </Button>
+                    <Button onClick={() => openWebPortal('/hub')}>
+                      <Globe size={13} /> 浏览社区脚本广场 <ExternalLink size={11} className="opacity-65" />
+                    </Button>
                   </div>
-                  {!user ? (
-                    <p className="text-[11px] text-mute">登录后可查看并管理你在任意设备上发出的脚本分享。</p>
-                  ) : sharesLoading && myShares.length === 0 ? (
-                    <p className="flex items-center gap-1.5 text-[11px] text-mute">
-                      <Loader2 size={12} className="animate-spin" /> 加载分享列表…
-                    </p>
-                  ) : myShares.length === 0 ? (
-                    <p className="text-[11px] text-mute">暂无分享记录。在左侧脚本列表点击分享图标即可生成分享码。</p>
-                  ) : (
-                    <ul className="flex max-h-60 flex-col gap-1.5 overflow-y-auto pr-1">
-                      {myShares.map((item) => (
-                        <li
-                          key={item.code}
-                          className="flex items-center justify-between gap-2 rounded-md border border-line/70 bg-canvas/60 px-2.5 py-1.5 text-xs"
-                        >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className="truncate font-medium text-ink">{item.title}</span>
-                              {item.expired && <span className="shrink-0 rounded bg-danger/15 px-1 text-[10px] text-danger">已过期</span>}
-                            </div>
-                            <div className="font-mono text-[11px] text-mute">
-                              LG-{item.code} · 导入 {item.downloadCount} 次
-                            </div>
-                          </div>
-                          <div className="flex shrink-0 items-center gap-1">
-                            <Button
-                              title="复制分享码"
-                              onClick={() => {
-                                void navigator.clipboard.writeText(`LG-${item.code}`);
-                                useUi.getState().notify(`已复制分享码 LG-${item.code}`);
-                              }}
-                            >
-                              <Copy size={12} />
-                            </Button>
-                            <Button
-                              title="撤回分享"
-                              disabled={deletingCode === item.code}
-                              onClick={() => void revokeShare(item.code)}
-                            >
-                              {deletingCode === item.code ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} className="text-danger" />}
-                            </Button>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
                 </div>
 
                 <div className="mt-3 flex justify-end">

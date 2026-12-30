@@ -599,6 +599,23 @@ pub fn take_pending_deep_link(state: State<'_, AppState>) -> Option<String> {
     state.take_pending_deep_link()
 }
 
+/// Open a path on the configured online web portal (e.g. `/hub` or `/me`) in the system browser.
+#[tauri::command]
+pub async fn open_web_page(path: String) -> CmdResult<()> {
+    blocking(move || {
+        let client = cloud_client()?;
+        let trimmed = path.trim();
+        let safe_path = if trimmed.starts_with('/') && !trimmed.starts_with("//") {
+            trimmed
+        } else {
+            "/"
+        };
+        let url = format!("{}{}", client.base_url(), safe_path);
+        platform::open_external_url(&url)
+    })
+    .await
+}
+
 /// Cleanly stop any live preview and active script run, then terminate the process.
 #[tauri::command]
 pub async fn quit_app(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {

@@ -11,16 +11,33 @@ use tauri_plugin_deep_link::DeepLinkExt;
 /// Frontend signal emitted whenever a new `liverguard://` deep link arrives.
 pub const DEEP_LINK_EVENT: &str = "app-deep-link";
 
-/// Return a normalized `liverguard://import/<code>` URL when `raw` is a supported
-/// import deep link, or `None` for unrelated URLs.
-fn extract_import_deep_link(raw: &str) -> Option<String> {
+/// Return a normalized `liverguard://import/<code>` or `liverguard://hub/<id>` URL
+/// when `raw` is a supported deep link, or `None` for unrelated URLs.
+fn extract_supported_deep_link(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
-    let prefix = "liverguard://import/";
-    if trimmed.len() <= prefix.len() || !trimmed[..prefix.len()].eq_ignore_ascii_case(prefix) {
-        return None;
+    let import_prefix = "liverguard://import/";
+    if trimmed.len() > import_prefix.len()
+        && trimmed[..import_prefix.len()].eq_ignore_ascii_case(import_prefix)
+    {
+        let code = liverguard_cloud::parse_share_code(trimmed).ok()?;
+        return Some(format!("liverguard://import/{code}"));
     }
-    let code = liverguard_cloud::parse_share_code(trimmed).ok()?;
-    Some(format!("liverguard://import/{code}"))
+    let hub_prefix = "liverguard://hub/";
+    if trimmed.len() > hub_prefix.len()
+        && trimmed[..hub_prefix.len()].eq_ignore_ascii_case(hub_prefix)
+    {
+        let rest = &trimmed[hub_prefix.len()..];
+        let id = rest.split(['?', '#', '/']).next().unwrap_or("").trim();
+        if !id.is_empty()
+            && id.len() <= 64
+            && id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
+            return Some(format!("liverguard://hub/{id}"));
+        }
+    }
+    None
 }
 
 fn handle_deep_links<I, S>(app: &AppHandle, urls: I)
@@ -31,7 +48,7 @@ where
     tray::show_main_window(app);
     if let Some(link) = urls
         .into_iter()
-        .find_map(|u| extract_import_deep_link(u.as_ref()))
+        .find_map(|u| extract_supported_deep_link(u.as_ref()))
     {
         app.state::<AppState>().set_pending_deep_link(link);
         let _ = app.emit(DEEP_LINK_EVENT, ());
@@ -117,6 +134,7 @@ pub fn run() {
             script_set_origin,
             send_test_system_notification,
             take_pending_deep_link,
+            open_web_page,
             quit_app,
             delete_script,
             validate_ir,
@@ -163,25 +181,39 @@ mod tests {
     #[test]
     fn extracts_valid_import_deep_links() {
         assert_eq!(
-            extract_import_deep_link("liverguard://import/btakhjhz"),
+            extract_supported_deep_link("liverguard://import/btakhjhz"),
             Some("liverguard://import/BTAKHJHZ".to_string())
         );
         assert_eq!(
-            extract_import_deep_link("LIVERGUARD://IMPORT/LG-BTAKHJHZ?from=web"),
+            extract_supported_deep_link("LIVERGUARD://IMPORT/LG-BTAKHJHZ?from=web"),
             Some("liverguard://import/BTAKHJHZ".to_string())
         );
         assert_eq!(
-            extract_import_deep_link("LiverGuard://Import/BTAKHJHZ/"),
+            extract_supported_deep_link("LiverGuard://Import/BTAKHJHZ/"),
             Some("liverguard://import/BTAKHJHZ".to_string())
         );
     }
 
     #[test]
-    fn ignores_unrelated_or_malformed_deep_links() {
-        assert_eq!(extract_import_deep_link("liverguard://open"), None);
-        assert_eq!(extract_import_deep_link("liverguard://import/bad"), None);
+    fn extracts_valid_hub_deep_links() {
         assert_eq!(
-            extract_import_deep_link("https://example.com/s/BTAKHJHZ"),
+            extract_supported_deep_link("liverguard://hub/1890123456789012345"),
+            Some("liverguard://hub/1890123456789012345".to_string())
+        );
+        assert_eq!(
+            extract_supported_deep_link("LIVERGUARD://HUB/abc_123/?from=web"),
+            Some("liverguard://hub/abc_123".to_string())
+        );
+    }
+
+    #[test]
+    fn ignores_unrelated_or_malformed_deep_links() {
+        assert_eq!(extract_supported_deep_link("liverguard://open"), None);
+        assert_eq!(extract_supported_deep_link("liverguard://import/bad"), None);
+        assert_eq!(extract_supported_deep_link("liverguard://hub/"), None);
+        assert_eq!(extract_supported_deep_link("liverguard://hub/a b"), None);
+        assert_eq!(
+            extract_supported_deep_link("https://example.com/s/BTAKHJHZ"),
             None
         );
     }

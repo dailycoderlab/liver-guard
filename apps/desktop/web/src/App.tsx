@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import { backend } from '@/api';
 import { Canvas } from '@/components/Canvas';
 import { confirmDialog, DialogHost } from '@/components/Dialogs';
-import { HubView } from '@/components/HubView';
 import { ImagePreviewHost } from '@/components/ImagePreview';
 import { ImportShareDialog } from '@/components/ImportShareDialog';
 import { Inspector } from '@/components/Inspector';
@@ -18,7 +17,7 @@ import { UpdateDialog } from '@/components/UpdateDialog';
 import { Empty } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { MIN_CENTER_HEIGHT, MIN_CENTER_WIDTH } from '@/lib/layout';
-import { resolveUnsaved, runScript, save } from '@/store/actions';
+import { openScript, refreshScripts, resolveUnsaved, runScript, save } from '@/store/actions';
 import { useEditor } from '@/store/editor';
 import { useHub } from '@/store/hub';
 import { useUi, type LeftTab, type RightTab } from '@/store/ui';
@@ -121,7 +120,7 @@ function useCloseGuard() {
   }, []);
 }
 
-/** Open the share-import dialog when the OS launches or focuses the app with a `liverguard://` URL. */
+/** Handle `liverguard://import/<code>` and `liverguard://hub/<id>` deep links from the OS. */
 function useDeepLink() {
   useEffect(() => {
     if (!backend.native) return;
@@ -130,6 +129,24 @@ function useDeepLink() {
     const consume = async () => {
       const url = await backend.takePendingDeepLink().catch(() => null);
       if (url && !disposed) {
+        const hubPrefix = 'liverguard://hub/';
+        if (url.toLowerCase().startsWith(hubPrefix)) {
+          const hubId = url.slice(hubPrefix.length).trim();
+          if (!hubId) return;
+          useUi.getState().notify('正在从社区广场导入脚本…');
+          try {
+            const imported = await backend.hubImport(hubId, true);
+            if (disposed) return;
+            await refreshScripts();
+            await openScript(imported.id);
+            useUi.getState().notify(`已从广场导入「${imported.name}」`);
+          } catch (error) {
+            if (!disposed) {
+              useUi.getState().notify(error instanceof Error ? error.message : String(error), 'error');
+            }
+          }
+          return;
+        }
         useUi.getState().openImportShare(url);
       }
     };
@@ -152,7 +169,6 @@ function useDeepLink() {
 }
 
 export function App() {
-  const mainView = useUi((s) => s.mainView);
   const leftTab = useUi((s) => s.leftTab);
   const rightTab = useUi((s) => s.rightTab);
   const bottomOpen = useUi((s) => s.bottomOpen);
@@ -178,10 +194,7 @@ export function App() {
     <PermissionGate>
       <div className="flex h-full flex-col">
         <TopBar />
-        {mainView === 'hub' ? (
-          <HubView />
-        ) : (
-          <div className="flex min-h-0 flex-1">
+        <div className="flex min-h-0 flex-1">
           <aside style={{ width: leftWidth, maxWidth: `calc(100vw - ${rightWidth + MIN_CENTER_WIDTH}px)` }} className="relative flex shrink-0 flex-col border-r border-line bg-panel">
             <Splitter edge="right" size="leftWidth" />
             <Tabs tabs={LEFT_TABS} value={leftTab} onChange={(v) => set({ leftTab: v })} />
@@ -225,8 +238,7 @@ export function App() {
               </div>
             </div>
           </aside>
-          </div>
-        )}
+        </div>
       </div>
       {toast && (
         <div className={cn('fixed bottom-6 left-1/2 z-[60] -translate-x-1/2 rounded-lg border px-4 py-2 shadow-xl', toast.tone === 'error' ? 'border-danger/60 bg-danger text-white' : 'border-line bg-raised text-ink')}>{toast.text}</div>

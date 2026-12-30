@@ -340,6 +340,8 @@ export interface Backend {
   scriptSetOrigin(id: string, patch: { autoUpdate?: boolean; ignoredVersion?: number | null }): Promise<ScriptSummary>;
   /** Consume the latest pending `liverguard://` deep-link URL, if any. */
   takePendingDeepLink(): Promise<string | null>;
+  /** Open a path on the online web portal (e.g. `/hub`, `/me`) in the system browser. */
+  openWebPage(path: string): Promise<void>;
   /** Send a test OS-level desktop notification (prompts for permission when needed). */
   sendTestSystemNotification(): Promise<void>;
   /** Cleanly stop any active run and exit the desktop process. */
