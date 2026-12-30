@@ -1,6 +1,6 @@
-import { Globe, LayoutGrid, Loader2, LogIn, Redo2, Save, ScanSearch, Settings, ShieldCheck, Undo2, Workflow } from 'lucide-react';
+import { ExternalLink, Globe, LayoutGrid, Loader2, LogIn, Redo2, Save, ScanSearch, Settings, ShieldCheck, Undo2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { cn } from '@/lib/cn';
+import { backend } from '@/api';
 import { probeNow, save, validateNow } from '@/store/actions';
 import { useAuth } from '@/store/auth';
 import { useEditor } from '@/store/editor';
@@ -20,8 +20,6 @@ export function TopBar() {
   const runStatus = useEditor((s) => s.runStatus);
   const { undo, redo, layout } = useEditor.getState();
   const probing = useUi((s) => s.probing);
-  const mainView = useUi((s) => s.mainView);
-  const setUi = useUi((s) => s.set);
   const user = useAuth((s) => s.user);
   const loggingIn = useAuth((s) => s.loggingIn);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -38,6 +36,12 @@ export function TopBar() {
     setSettingsOpen(true);
   };
 
+  const openWebHub = () => {
+    void backend.openWebPage('/hub').catch((e) => {
+      useUi.getState().notify(e instanceof Error ? e.message : String(e), 'error');
+    });
+  };
+
   const displayName = user ? user.displayName || user.username : '';
   const initial = displayName ? displayName.slice(0, 1).toUpperCase() : '?';
 
@@ -45,7 +49,7 @@ export function TopBar() {
     <header className="flex h-11 shrink-0 items-center gap-1.5 border-b border-line bg-panel px-3" data-tauri-drag-region>
       <div className="mr-3 flex min-w-0 shrink items-baseline gap-2" data-tauri-drag-region>
         <span className="text-[15px] font-semibold tracking-tight">LiverGuard</span>
-        {mainView === 'editor' && open && (
+        {open && (
           <span className="max-w-64 truncate text-mute">
             {name}
             {dirty && <span className="ml-1 text-warn" title="有未保存的修改">●</span>}
@@ -53,30 +57,9 @@ export function TopBar() {
         )}
       </div>
 
-      <div className="mr-1 flex shrink-0 rounded-md border border-line bg-canvas p-0.5 text-xs">
-        <button
-          type="button"
-          onClick={() => setUi({ mainView: 'editor' })}
-          className={cn(
-            'flex items-center gap-1 rounded px-2 py-0.5 transition-colors',
-            mainView === 'editor' ? 'bg-raised font-medium text-ink' : 'text-mute hover:text-ink',
-          )}
-          title="切换到脚本画布编辑器"
-        >
-          <Workflow size={13} /> 画布
-        </button>
-        <button
-          type="button"
-          onClick={() => setUi({ mainView: 'hub' })}
-          className={cn(
-            'flex items-center gap-1 rounded px-2 py-0.5 transition-colors',
-            mainView === 'hub' ? 'bg-raised font-medium text-ink' : 'text-mute hover:text-ink',
-          )}
-          title="浏览、预览并一键导入社区脚本广场"
-        >
-          <Globe size={13} /> 广场
-        </button>
-      </div>
+      <Button variant="ghost" onClick={openWebHub} title="在系统浏览器中打开在线脚本广场，支持一键导入回桌面端">
+        <Globe size={14} /> 广场 <ExternalLink size={11} className="opacity-65" />
+      </Button>
 
       <Button variant="ghost" disabled={!canUndo || running} onClick={undo} title="撤销 (⌘Z)">
         <Undo2 size={15} />

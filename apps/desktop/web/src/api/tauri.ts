@@ -113,6 +113,7 @@ export const tauriBackend: Backend = {
       ignoredVersion: patch.ignoredVersion === undefined ? null : patch.ignoredVersion,
     }),
   takePendingDeepLink: () => invoke<string | null>('take_pending_deep_link'),
+  openWebPage: (path: string) => invoke<void>('open_web_page', { path }),
   sendTestSystemNotification: () => invoke<void>('send_test_system_notification'),
   quitApp: () => invoke<void>('quit_app'),
   deleteScript: (id) => invoke<void>('delete_script', { id }),
