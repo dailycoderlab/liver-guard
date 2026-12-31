@@ -18,7 +18,8 @@ use liverguard_engine::{Driver, DriverError, EventSink, ProbeRow, RunEvent, RunR
 use liverguard_ir::{Bounds, IrDoc, Problem, Rect, Target};
 use liverguard_notify::NotifyConfig;
 use liverguard_store::{
-    effective_api_base_url, AppConfig, AuthUser, LocalStore, ScriptRecord, ScriptSummary,
+    effective_api_base_url, effective_web_base_url, AppConfig, AuthUser, LocalStore, ScriptRecord,
+    ScriptSummary,
 };
 use liverguard_vision::detect::{detect_candidates as detect, DetectOptions, PixelBox};
 use liverguard_vision::{author, AssetStore, Frame};
@@ -603,14 +604,17 @@ pub fn take_pending_deep_link(state: State<'_, AppState>) -> Option<String> {
 #[tauri::command]
 pub async fn open_web_page(path: String) -> CmdResult<()> {
     blocking(move || {
-        let client = cloud_client()?;
+        let base_url = effective_web_base_url();
+        if !(base_url.starts_with("http://") || base_url.starts_with("https://")) {
+            return Err(format!("在线 Web 地址无效：{base_url}"));
+        }
         let trimmed = path.trim();
         let safe_path = if trimmed.starts_with('/') && !trimmed.starts_with("//") {
             trimmed
         } else {
             "/"
         };
-        let url = format!("{}{}", client.base_url(), safe_path);
+        let url = format!("{base_url}{safe_path}");
         platform::open_external_url(&url)
     })
     .await

@@ -181,6 +181,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
           # Production API base URL baked into release builds from GitHub Actions repository variable.
           LIVERGUARD_API_BASE_URL: ${{ vars.LIVERGUARD_API_BASE_URL }}
+          # Optional dedicated online Web portal base URL (falls back to LIVERGUARD_API_BASE_URL when unset).
+          LIVERGUARD_WEB_BASE_URL: ${{ vars.LIVERGUARD_WEB_BASE_URL }}
         run: |
           cargo_args=()
           if [ "$RUNNER_OS" = Windows ]; then

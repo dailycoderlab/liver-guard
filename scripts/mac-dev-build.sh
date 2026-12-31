@@ -67,6 +67,7 @@ echo "Signing identity: $IDENTITY"
 
 cd "$ROOT/apps/desktop"
 LIVERGUARD_API_BASE_URL="${LIVERGUARD_API_BASE_URL:-http://127.0.0.1:8080}" \
+LIVERGUARD_WEB_BASE_URL="${LIVERGUARD_WEB_BASE_URL:-${LIVERGUARD_API_BASE_URL:-http://127.0.0.1:8080}}" \
   APPLE_SIGNING_IDENTITY="$IDENTITY" ./web/node_modules/.bin/tauri build --bundles app
 
 APP="$ROOT/target/release/bundle/macos/LiverGuard.app"
