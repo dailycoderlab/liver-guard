@@ -1,5 +1,6 @@
 fn main() {
     println!("cargo:rerun-if-env-changed=LIVERGUARD_API_BASE_URL");
+    println!("cargo:rerun-if-env-changed=LIVERGUARD_WEB_BASE_URL");
 
     let profile = std::env::var("PROFILE").unwrap_or_default();
     if profile == "release" {
@@ -14,6 +15,17 @@ fn main() {
         if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
             panic!(
                 "LIVERGUARD_API_BASE_URL must start with http:// or https:// (got: {trimmed:?})"
+            );
+        }
+    }
+
+    if let Ok(web_url) = std::env::var("LIVERGUARD_WEB_BASE_URL") {
+        let trimmed = web_url.trim();
+        if !trimmed.is_empty()
+            && !(trimmed.starts_with("http://") || trimmed.starts_with("https://"))
+        {
+            panic!(
+                "LIVERGUARD_WEB_BASE_URL must start with http:// or https:// (got: {trimmed:?})"
             );
         }
     }

@@ -136,6 +136,43 @@ fn resolve_api_base_url(runtime_env: Option<&str>) -> String {
     default_api_base_url()
 }
 
+/// Compile-time default online Web portal base URL:
+/// 1. Build-time `LIVERGUARD_WEB_BASE_URL` env var (optional),
+/// 2. Falls back to `default_api_base_url()` when Web and API share the same origin.
+pub fn default_web_base_url() -> String {
+    if let Some(url) = option_env!("LIVERGUARD_WEB_BASE_URL")
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
+        return url.trim_end_matches('/').to_string();
+    }
+    default_api_base_url()
+}
+
+/// Resolve the active online Web portal base URL (no trailing slash).
+/// Priority: runtime `LIVERGUARD_WEB_BASE_URL` > build-time `LIVERGUARD_WEB_BASE_URL` > `effective_api_base_url()`.
+pub fn effective_web_base_url() -> String {
+    resolve_web_base_url(
+        std::env::var("LIVERGUARD_WEB_BASE_URL").ok().as_deref(),
+        option_env!("LIVERGUARD_WEB_BASE_URL"),
+        &effective_api_base_url(),
+    )
+}
+
+fn resolve_web_base_url(
+    runtime_env: Option<&str>,
+    build_env: Option<&str>,
+    fallback_api_url: &str,
+) -> String {
+    if let Some(url) = runtime_env.map(str::trim).filter(|v| !v.is_empty()) {
+        return url.trim_end_matches('/').to_string();
+    }
+    if let Some(url) = build_env.map(str::trim).filter(|v| !v.is_empty()) {
+        return url.trim_end_matches('/').to_string();
+    }
+    fallback_api_url.trim().trim_end_matches('/').to_string()
+}
+
 /// App-wide settings, kept apart from scripts: they belong to this machine (the webhook URL
 /// carries a secret token) and must not travel with an exported script.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -1043,6 +1080,30 @@ mod tests {
         assert_eq!(
             resolve_api_base_url(Some("  http://127.0.0.1:9090/  ")),
             "http://127.0.0.1:9090"
+        );
+    }
+
+    #[test]
+    fn web_base_url_resolves_by_priority() {
+        assert_eq!(
+            resolve_web_base_url(None, None, "https://api.example.com/"),
+            "https://api.example.com"
+        );
+        assert_eq!(
+            resolve_web_base_url(
+                None,
+                Some(" https://hub.example.com/ "),
+                "https://api.example.com"
+            ),
+            "https://hub.example.com"
+        );
+        assert_eq!(
+            resolve_web_base_url(
+                Some("http://127.0.0.1:5173/"),
+                Some("https://hub.example.com"),
+                "https://api.example.com"
+            ),
+            "http://127.0.0.1:5173"
         );
     }
 
