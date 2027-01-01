@@ -2,6 +2,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { AlertTriangle, ArrowRight, ArrowUpCircle, Download, Loader2, X } from 'lucide-react';
 import type { UpdateProgress } from '@/api';
 import { useEditor } from '@/store/editor';
+import { activeRunsCount, useRuns } from '@/store/runs';
 import { updatableVersion, useUpdate } from '@/store/update';
 import { Button } from './ui';
 
@@ -48,7 +49,7 @@ export function UpdateDialog() {
   const open = useUpdate((s) => s.dialogOpen);
   const closeDialog = useUpdate((s) => s.closeDialog);
   const state = useUpdate((s) => s.state);
-  const runStatus = useEditor((s) => s.runStatus);
+  const activeRuns = useRuns((s) => activeRunsCount(s.runs));
   const dirty = useEditor((s) => s.dirty);
 
   const info = updatableVersion(state);
@@ -59,7 +60,7 @@ export function UpdateDialog() {
   const percent = progress ? updateProgressPercent(progress) : null;
   const progressText = progress ? describeProgress(progress) : null;
   const errorMessage = state.phase === 'error' ? state.message : null;
-  const runningScript = runStatus !== 'idle';
+  const runningScript = activeRuns > 0;
 
   const handleConfirm = () => {
     if (installing || runningScript) return;

@@ -142,14 +142,48 @@ pub fn occluding_windows(target: &WindowInfo, min_overlap: f64) -> Vec<WindowInf
     above
 }
 
-/// Bring the window's app forward so injected events reach it.
+/// Bring the specific window forward and make it the key window so the very
+/// first injected click reaches its controls instead of being consumed by macOS
+/// just to focus the window.
 pub fn activate(window: &WindowInfo) -> bool {
     let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(window.pid)
     else {
         return false;
     };
+    let already_active_app = app.isActive();
+    if already_active_app
+        && matches!(
+            crate::ax::is_window_focused(window.pid, window.number, window.bounds),
+            Some(true)
+        )
+    {
+        return true;
+    }
+
     #[allow(deprecated)]
-    app.activateWithOptions(NSApplicationActivationOptions::ActivateIgnoringOtherApps)
+    let ok = app.activateWithOptions(NSApplicationActivationOptions::ActivateIgnoringOtherApps);
+    let ax_raised = crate::ax::focus_window(window.pid, window.number, window.bounds);
+
+    // WindowServer switches focus asynchronously. Wait briefly until this app
+    // and specific window are actually focused so the first click is not eaten.
+    let started = std::time::Instant::now();
+    let deadline = started + std::time::Duration::from_millis(220);
+    while std::time::Instant::now() < deadline {
+        let app_ready = app.isActive();
+        let win_ready = match crate::ax::is_window_focused(window.pid, window.number, window.bounds)
+        {
+            Some(focused) => focused,
+            // Games / non-AX apps: give WindowServer ~60ms to settle after app activation.
+            None => started.elapsed() >= std::time::Duration::from_millis(60),
+        };
+        if app_ready && win_ready {
+            // Brief settle for Chromium/AppKit to flip key-window state before CGEvent arrives.
+            std::thread::sleep(std::time::Duration::from_millis(25));
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(15));
+    }
+    ok || ax_raised
 }
 
 /// Main display in global logical points.

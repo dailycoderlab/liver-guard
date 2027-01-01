@@ -1,7 +1,9 @@
 import { AlertTriangle, CheckCircle2, XCircle } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import type { RunResult } from '@/api';
 import { cn } from '@/lib/cn';
-import { useEditor } from '@/store/editor';
+import { useEditor, type LogEntry } from '@/store/editor';
+import { useRuns } from '@/store/runs';
 import { useUi, type BottomTab } from '@/store/ui';
 import { ContextMenu, type MenuState } from './ContextMenu';
 import { Empty } from './ui';
@@ -18,17 +20,18 @@ function payloadText(payload: unknown): string {
 
 const TIME = new Intl.DateTimeFormat('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
-function Logs() {
-  const logs = useEditor((s) => s.logs);
-  const result = useEditor((s) => s.lastResult);
-  const clearLogs = useEditor((s) => s.clearLogs);
+export function formatLogsText(logs: LogEntry[]): string {
+  return logs.map((l) => `${TIME.format(l.ts)} ${l.event} ${payloadText(l.payload)}`.trimEnd()).join('\n');
+}
+
+export function LogStream({ logs, result, onClear, emptyText }: { logs: LogEntry[]; result: RunResult | null; onClear: () => void; emptyText: string }) {
   const notify = useUi((s) => s.notify);
   const ref = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
 
   const copy = async () => {
     const selected = window.getSelection()?.toString() ?? '';
-    const text = selected || logs.map((l) => `${TIME.format(l.ts)} ${l.event} ${payloadText(l.payload)}`.trimEnd()).join('\n');
+    const text = selected || formatLogsText(logs);
     try {
       await navigator.clipboard.writeText(text);
       notify(selected ? '已复制选中内容' : '已复制全部日志');
@@ -40,7 +43,8 @@ function Logs() {
     const el = ref.current;
     if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 80) el.scrollTop = el.scrollHeight;
   }, [logs.length]);
-  if (logs.length === 0 && !result) return <Empty>运行后日志显示在这里</Empty>;
+
+  if (logs.length === 0 && !result) return <Empty>{emptyText}</Empty>;
   return (
     <div
       ref={ref}
@@ -70,12 +74,34 @@ function Logs() {
           onClose={() => setMenu(null)}
           items={[
             { label: '复制', onSelect: copy },
-            { label: '清空', danger: true, onSelect: clearLogs },
+            { label: '清空', danger: true, onSelect: onClear },
           ]}
         />
       )}
     </div>
   );
+}
+
+function Logs() {
+  const runs = useRuns((s) => s.runs);
+  const focusedRunId = useRuns((s) => s.focusedRunId);
+  const clearRunLogs = useRuns((s) => s.clearLogs);
+  const editorLogs = useEditor((s) => s.logs);
+  const editorResult = useEditor((s) => s.lastResult);
+  const clearEditorLogs = useEditor((s) => s.clearLogs);
+
+  const focused = focusedRunId ? runs[focusedRunId] : undefined;
+  if (focused) {
+    return (
+      <LogStream
+        logs={focused.logs}
+        result={focused.lastResult}
+        onClear={() => clearRunLogs(focused.id)}
+        emptyText="运行后日志显示在这里"
+      />
+    );
+  }
+  return <LogStream logs={editorLogs} result={editorResult} onClear={clearEditorLogs} emptyText="运行后日志显示在这里" />;
 }
 
 function Problems() {

@@ -1,19 +1,19 @@
 import { RefreshCw } from 'lucide-react';
 import { useEffect } from 'react';
+import { parseSurface, surfaceValue } from '@/lib/surface';
 import { refreshWindows } from '@/store/actions';
 import { useEditor } from '@/store/editor';
+import { activeRunsCount, useRuns } from '@/store/runs';
 import { useUi } from '@/store/ui';
-import { parseSurface, surfaceValue } from '@/lib/surface';
 import { Button, Select } from './ui';
 
 /**
- * Which screen or window the script works on: the one place to choose it. Preview, probing and
- * running all use it, so it lives in the top bar next to 运行 and must be set before any of them.
+ * Single-window selector in single-window mode: preview, probing and single-window running all use it.
  */
 export function SurfacePicker() {
   const surface = useEditor((s) => s.surface);
   const setSurface = useEditor((s) => s.setSurface);
-  const locked = useEditor((s) => s.runStatus !== 'idle');
+  const locked = useRuns((s) => activeRunsCount(s.runs) > 0);
   const windows = useUi((s) => s.windows);
   const attention = useUi((s) => s.surfaceAttention);
 
@@ -29,7 +29,7 @@ export function SurfacePicker() {
   const known = surface?.kind !== 'window' || windows.some((w) => w.number === surface.number);
 
   return (
-    <div className="flex items-center gap-1" title="脚本在哪个窗口上截图、匹配和点击。预览、探测、运行都用它，运行前必须先选">
+    <div className="flex items-center gap-1" title="脚本在哪个窗口上截图、匹配和点击。预览、探测、单窗口运行都用它">
       <span className="whitespace-nowrap text-xs text-mute">窗口</span>
       <Select
         className={`h-8 w-44 ${attention ? 'border-red-400 ring-2 ring-red-400/40' : ''} ${value === '' ? 'text-mute' : ''}`}

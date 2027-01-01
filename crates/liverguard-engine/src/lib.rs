@@ -4,6 +4,7 @@
 //! [`Driver`].
 
 pub mod alert;
+pub mod arbitrator;
 pub mod driver;
 pub mod error;
 pub mod human;
@@ -14,6 +15,7 @@ pub mod testing;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
+pub use arbitrator::{ArbitratedDriver, InputArbitrator, InputState, InputStateSink};
 pub use driver::{Driver, DriverError, DriverResult, PointerAction};
 pub use error::{Reason, RunError};
 pub use interp::{Interpreter, RunResult, RunState};
@@ -59,6 +61,8 @@ pub struct RunOptions {
     pub rounds: u32,
     /// Webhook alert for an unhandled failure (see `Interpreter::set_alert`).
     pub alert: Option<liverguard_notify::NotifyConfig>,
+    /// Optional target window label included in webhook alerts.
+    pub surface_label: Option<String>,
 }
 
 /// Run a script to completion on the calling thread.
@@ -85,6 +89,9 @@ pub fn run_local(
     interpreter.set_rounds(options.rounds);
     if let Some(alert) = options.alert {
         interpreter.set_alert(alert);
+    }
+    if let Some(label) = options.surface_label {
+        interpreter.set_surface_label(label);
     }
     let result = interpreter.run();
     Ok((result, interpreter.into_reporter()))

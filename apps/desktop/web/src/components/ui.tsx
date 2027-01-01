@@ -60,7 +60,7 @@ export function Field({ label, hint, children, className }: { label: string; hin
  * only complete numbers, and draws its own steppers: WebKit shows the native ones only
  * on hover, and not at all in the packaged desktop window.
  */
-export function NumberInput({ value, onChange, onBlur, min, max, step = 1, className }: { value: number; onChange: (v: number) => void; /** Editing finished (focus left the field). */ onBlur?: () => void; min?: number; max?: number; step?: number; className?: string }) {
+export function NumberInput({ value, onChange, onBlur, min, max, step = 1, disabled, className }: { value: number; onChange: (v: number) => void; /** Editing finished (focus left the field). */ onBlur?: () => void; min?: number; max?: number; step?: number; disabled?: boolean; className?: string }) {
   const [draft, setDraft] = useState<string | null>(null);
   const shown = draft ?? (Number.isFinite(value) ? String(value) : '');
 
@@ -78,6 +78,7 @@ export function NumberInput({ value, onChange, onBlur, min, max, step = 1, class
       <Input
         type="text"
         inputMode="decimal"
+        disabled={disabled}
         className={cn('pr-6', className)}
         value={shown}
         onChange={(e) => {
@@ -104,6 +105,7 @@ export function NumberInput({ value, onChange, onBlur, min, max, step = 1, class
             key={direction}
             type="button"
             tabIndex={-1}
+            disabled={disabled}
             aria-label={direction === 1 ? '增加' : '减少'}
             // Keep focus (and the draft) in the text field.
             onMouseDown={(e) => e.preventDefault()}

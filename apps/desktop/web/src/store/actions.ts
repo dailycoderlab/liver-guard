@@ -2,8 +2,10 @@
 
 import { backend, type Surface } from '@/api';
 import { confirmDialog, promptDialog } from '@/components/Dialogs';
+import type { IrDoc } from '@/ir/model';
 import { checkSurface } from '@/lib/surface';
 import { saveCurrent, useEditor } from './editor';
+import { activeRunOnSurface, activeRunsCount, hasActiveRuns, selectedMultiLaunchItems, useRuns, type RunItem } from './runs';
 import { useUi } from './ui';
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : typeof error === 'string' ? error : JSON.stringify(error));
@@ -175,26 +177,202 @@ export async function validateNow(): Promise<boolean> {
   return errors === 0;
 }
 
-/** Run the open script; `repeat` walks the whole graph that many times in one run. */
+let nextTempRunSeq = 1;
+
+export function labelForSurface(surface: Surface): string {
+  if (surface.kind === 'fullScreen') return '整个屏幕';
+  const found = useUi.getState().windows.find((w) => w.number === surface.number);
+  return found?.label ?? `窗口 #${surface.number}`;
+}
+
+export interface LaunchTaskSpec {
+  scriptId: string;
+  scriptName: string;
+  ir: IrDoc;
+  surface: Surface;
+  surfaceLabel: string;
+  repeat: number;
+  hideOnRun?: boolean;
+}
+
+async function startSingleTask(spec: LaunchTaskSpec): Promise<boolean> {
+  const rounds = Math.max(1, Math.round(spec.repeat) || 1);
+  const tempId = `pending-${nextTempRunSeq++}`;
+  let currentId = tempId;
+  useRuns.getState().createRun({
+    id: tempId,
+    scriptId: spec.scriptId,
+    scriptName: spec.scriptName,
+    surface: spec.surface,
+    surfaceLabel: spec.surfaceLabel,
+    repeat: rounds,
+  });
+  const realId = await guarded(() =>
+    backend.runStart(
+      spec.ir,
+      spec.surface,
+      rounds,
+      (message) => useRuns.getState().applyMessage(currentId, message),
+      { surfaceLabel: spec.surfaceLabel, hideOnRun: spec.hideOnRun },
+    ),
+  );
+  if (!realId) {
+    useRuns.getState().failStart(tempId);
+    return false;
+  }
+  useRuns.getState().replaceRunId(tempId, realId);
+  currentId = realId;
+  return true;
+}
+
+/** Run the open script on the single-window surface; `repeat` walks the whole graph that many times. */
 export async function runScript(repeat = 1) {
   const state = useEditor.getState();
-  if (!state.scriptId || state.runStatus !== 'idle') return;
+  if (!state.scriptId || hasActiveRuns()) return;
   const surface = await requireSurface();
   if (!surface) return;
+  const surfaceLabel = labelForSurface(surface);
   if (!(await validateNow())) return;
   if (state.dirty && !(await guarded(async () => (await saveCurrent(), true)))) return;
-  const ui = useUi.getState();
-  ui.set({ bottomTab: 'logs', bottomOpen: true });
-  state.beginRun();
-  const started = await guarded(() => backend.runStart(useEditor.getState().toIr(), surface, Math.max(1, Math.round(repeat) || 1), (m) => useEditor.getState().applyRunMessage(m)));
-  if (!started) useEditor.getState().setRunStatus('idle');
+  const ir = useEditor.getState().toIr();
+  useUi.getState().set({ bottomTab: 'logs', bottomOpen: true });
+  await startSingleTask({
+    scriptId: state.scriptId,
+    scriptName: state.scriptName,
+    ir,
+    surface,
+    surfaceLabel,
+    repeat,
+    hideOnRun: false,
+  });
+}
+
+export interface MultiWindowLaunchItem {
+  surface: Surface;
+  surfaceLabel: string;
+  scriptId: string;
+  repeat: number;
+}
+
+/** Launch multiple window tasks in parallel (1 script -> N windows or N scripts -> N windows). */
+export async function runMultiTasks(items: MultiWindowLaunchItem[]): Promise<number> {
+  if (items.length === 0) return 0;
+  const editor = useEditor.getState();
+  const irCache = new Map<string, { name: string; ir: IrDoc }>();
+  const prepared: LaunchTaskSpec[] = [];
+  const failures: string[] = [];
+
+  for (const item of items) {
+    if (activeRunOnSurface(useRuns.getState().runs, item.surface)) {
+      failures.push(`${item.surfaceLabel}（已有运行中任务）`);
+      continue;
+    }
+    let cached = irCache.get(item.scriptId);
+    if (!cached) {
+      if (editor.scriptId === item.scriptId) {
+        if (editor.dirty && !(await guarded(async () => (await saveCurrent(), true)))) {
+          failures.push(`${item.surfaceLabel}（保存脚本失败）`);
+          continue;
+        }
+        cached = { name: useEditor.getState().scriptName, ir: useEditor.getState().toIr() };
+      } else {
+        const record = await guarded(() => backend.getScript(item.scriptId));
+        if (!record) {
+          failures.push(`${item.surfaceLabel}（读取脚本失败）`);
+          continue;
+        }
+        cached = { name: record.name, ir: record.ir };
+      }
+      const problems = await guarded(() => backend.validate(cached!.ir));
+      if (!problems || problems.some((p) => p.severity === 'error')) {
+        failures.push(`${item.surfaceLabel}（脚本「${cached.name}」校验未通过）`);
+        continue;
+      }
+      irCache.set(item.scriptId, cached);
+    }
+    prepared.push({
+      scriptId: item.scriptId,
+      scriptName: cached.name,
+      ir: cached.ir,
+      surface: item.surface,
+      surfaceLabel: item.surfaceLabel,
+      repeat: item.repeat,
+    });
+  }
+
+  if (prepared.length === 0) {
+    if (failures.length > 0) {
+      useUi.getState().notify(`无法启动：${failures[0]}`, 'error');
+    }
+    return 0;
+  }
+
+  // Honour hideOnRun only once on the last launched task so earlier launches are not delayed or hidden mid-batch.
+  const appConfig = await backend.getAppConfig().catch(() => null);
+  const hideOnLast = appConfig?.hideOnRun ?? false;
+
+  let startedCount = 0;
+  for (let i = 0; i < prepared.length; i += 1) {
+    const isLast = i === prepared.length - 1;
+    const ok = await startSingleTask({
+      ...prepared[i],
+      hideOnRun: isLast ? hideOnLast : false,
+    });
+    if (ok) startedCount += 1;
+  }
+  if (failures.length > 0) {
+    useUi.getState().notify(`已启动 ${startedCount} 个窗口，跳过 ${failures.length} 个：${failures[0]}`, 'error');
+  } else if (startedCount > 1) {
+    useUi.getState().notify(`已同时启动 ${startedCount} 个窗口任务`);
+  }
+  return startedCount;
+}
+
+/** Launch all checked rows in the multi-window console. */
+export async function launchSelectedMultiRuns(): Promise<number> {
+  const { drafts, runs, launching, setLaunching } = useRuns.getState();
+  if (launching || hasActiveRuns()) return 0;
+  const items = selectedMultiLaunchItems(useUi.getState().windows, drafts, runs);
+  if (items.length === 0) {
+    useUi.getState().notify('请先勾选至少一个窗口并选择要运行的脚本', 'error');
+    return 0;
+  }
+  setLaunching(true);
+  try {
+    return await runMultiTasks(items);
+  } finally {
+    setLaunching(false);
+  }
+}
+
+/** Re-run a finished run item with the latest saved version of its script. */
+export async function rerunTask(run: RunItem): Promise<boolean> {
+  const started = await runMultiTasks([
+    {
+      surface: run.surface,
+      surfaceLabel: run.surfaceLabel,
+      scriptId: run.scriptId,
+      repeat: run.repeat,
+    },
+  ]);
+  return started > 0;
+}
+
+export async function stopRun(runId: string) {
+  const run = useRuns.getState().runs[runId];
+  if (!run || run.status !== 'running') return;
+  useRuns.getState().markStopping(runId);
+  await guarded(() => backend.runStop(runId));
+}
+
+export async function stopAllRuns() {
+  if (activeRunsCount(useRuns.getState().runs) === 0) return;
+  useRuns.getState().markAllStopping();
+  await guarded(() => backend.runStop());
 }
 
 export async function stopScript() {
-  const state = useEditor.getState();
-  if (state.runStatus !== 'running') return;
-  state.setRunStatus('stopping');
-  await guarded(() => backend.runStop());
+  await stopAllRuns();
 }
 
 export async function probeNow() {

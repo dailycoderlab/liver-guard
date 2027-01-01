@@ -95,7 +95,10 @@ impl From<liverguard_vision::VisionError> for RunError {
 
 impl From<crate::driver::DriverError> for RunError {
     fn from(value: crate::driver::DriverError) -> Self {
-        RunError::new(Reason::Driver, value.to_string())
+        match value {
+            crate::driver::DriverError::Stopped => RunError::stopped(),
+            other => RunError::new(Reason::Driver, other.to_string()),
+        }
     }
 }
 

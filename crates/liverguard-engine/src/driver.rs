@@ -13,6 +13,9 @@ pub enum DriverError {
     /// The surface changed while a frame was being captured; the engine retries.
     #[error("capture surface changed")]
     SurfaceChanged,
+    /// Stop was requested while waiting for exclusive input access.
+    #[error("stop requested")]
+    Stopped,
     #[error("{0}")]
     Failed(String),
 }
@@ -66,6 +69,15 @@ pub trait Driver: Send {
         Ok(())
     }
 
+    /// Begin an exclusive input transaction (used for multi-step human pointer plans).
+    /// Multi-window drivers acquire the global input lock here.
+    fn begin_input_transaction(&mut self) -> DriverResult<()> {
+        Ok(())
+    }
+
+    /// End an input transaction started by [`begin_input_transaction`].
+    fn end_input_transaction(&mut self) {}
+
     /// Press a named key (`return`, `escape`, `space`, `tab`, ...).
     fn key(&mut self, name: &str) -> DriverResult<()>;
 
@@ -99,6 +111,12 @@ impl<D: Driver + ?Sized> Driver for Box<D> {
     }
     fn check_input(&mut self, points: &[(f64, f64)]) -> DriverResult<()> {
         (**self).check_input(points)
+    }
+    fn begin_input_transaction(&mut self) -> DriverResult<()> {
+        (**self).begin_input_transaction()
+    }
+    fn end_input_transaction(&mut self) {
+        (**self).end_input_transaction()
     }
     fn key(&mut self, name: &str) -> DriverResult<()> {
         (**self).key(name)

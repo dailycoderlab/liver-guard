@@ -349,6 +349,7 @@ fn run(store: &LocalStore, args: RunArgs, dry: bool) -> Result<ExitCode> {
             sink: Some(sink),
             rounds: args.repeat,
             alert,
+            surface_label: None,
         },
     )
     .map_err(|e| anyhow!(e))?;

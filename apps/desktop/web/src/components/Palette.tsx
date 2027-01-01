@@ -4,6 +4,7 @@ import { CATEGORY_LABELS, NODE_ORDER, NODE_SPECS, type Category } from '@/ir/cat
 import type { NodeType } from '@/ir/model';
 import { dropPaletteNode } from '@/lib/paletteDrag';
 import { useEditor } from '@/store/editor';
+import { activeRunsCount, useRuns } from '@/store/runs';
 
 const CATEGORIES: Category[] = ['flow', 'action', 'wait', 'logic'];
 const DRAG_THRESHOLD = 5;
@@ -17,7 +18,7 @@ interface DragState {
 /** Drag onto the canvas, or click to add after the selected node. */
 export function Palette() {
   const addNode = useEditor((s) => s.addNode);
-  const locked = useEditor((s) => s.runStatus !== 'idle');
+  const locked = useRuns((s) => activeRunsCount(s.runs) > 0);
   const [dragging, setDragging] = useState<DragState | null>(null);
   const suppressClick = useRef(false);
   const cleanupRef = useRef<(() => void) | null>(null);

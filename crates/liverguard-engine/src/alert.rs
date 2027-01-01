@@ -49,7 +49,13 @@ fn duration_text(ms: u64) -> String {
 }
 
 /// The message for a failed run. `round` is the round that failed, `rounds` the planned total.
-pub fn failure_message(ir: &IrDoc, result: &RunResult, round: u32, rounds: u32) -> Message {
+pub fn failure_message(
+    ir: &IrDoc,
+    result: &RunResult,
+    round: u32,
+    rounds: u32,
+    surface: Option<&str>,
+) -> Message {
     let code = result.error_code.clone().unwrap_or_default();
     let reason = result.error_msg.clone().unwrap_or_default();
     let node = result.error_node.as_deref().and_then(|id| ir.flow.node(id));
@@ -59,6 +65,9 @@ pub fn failure_message(ir: &IrDoc, result: &RunResult, round: u32, rounds: u32) 
         "【护肝】脚本运行失败".to_string(),
         format!("脚本：{}", ir.meta.name),
     ];
+    if let Some(surface) = surface.filter(|s| !s.is_empty()) {
+        lines.push(format!("窗口：{surface}"));
+    }
     if let Some(id) = &result.error_node {
         let name = node
             .and_then(|n| n.label.clone().filter(|l| !l.is_empty()))
@@ -101,6 +110,7 @@ pub fn failure_message(ir: &IrDoc, result: &RunResult, round: u32, rounds: u32) 
         text: lines.join("\n"),
         details: json!({
             "script": ir.meta.name,
+            "surface": surface,
             "errorCode": code,
             "errorMsg": reason,
             "errorNode": result.error_node,
@@ -114,11 +124,21 @@ pub fn failure_message(ir: &IrDoc, result: &RunResult, round: u32, rounds: u32) 
 }
 
 /// The notice for a looping run that completed all `rounds` rounds.
-pub fn loop_done_message(ir: &IrDoc, result: &RunResult, rounds: u32) -> Message {
+pub fn loop_done_message(
+    ir: &IrDoc,
+    result: &RunResult,
+    rounds: u32,
+    surface: Option<&str>,
+) -> Message {
     let elapsed_ms = result.ended_at.saturating_sub(result.started_at);
-    let lines = [
+    let mut lines = vec![
         "【护肝】循环执行完成".to_string(),
         format!("脚本：{}", ir.meta.name),
+    ];
+    if let Some(surface) = surface.filter(|s| !s.is_empty()) {
+        lines.push(format!("窗口：{surface}"));
+    }
+    lines.extend([
         format!("结果：共 {rounds} 轮全部成功"),
         format!(
             "已执行 {} 步，总用时 {}",
@@ -126,13 +146,14 @@ pub fn loop_done_message(ir: &IrDoc, result: &RunResult, rounds: u32) -> Message
             duration_text(elapsed_ms)
         ),
         format!("时间：{}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S")),
-    ];
+    ]);
     Message {
         event: "loop_done",
         title: "循环执行完成".into(),
         text: lines.join("\n"),
         details: json!({
             "script": ir.meta.name,
+            "surface": surface,
             "rounds": rounds,
             "steps": result.step_count,
             "elapsedMs": elapsed_ms,

@@ -1,0 +1,574 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LiverGuard 测试窗口</title>
+    <style>
+      :root {
+        --bg: #0f131b;
+        --panel: #171d29;
+        --card: #1e2636;
+        --line: #2d384f;
+        --ink: #ecf1fa;
+        --mute: #92a0b8;
+        --blue: #2563eb;
+        --green: #059669;
+        --amber: #d97706;
+        --purple: #7c3aed;
+        --red: #dc2626;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Segoe UI', sans-serif;
+        display: flex;
+        justify-content: center;
+        padding: 20px;
+        user-select: none;
+      }
+      .app {
+        width: 100%;
+        max-width: 720px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 12px 16px;
+      }
+      .title-wrap {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .badge {
+        background: rgba(37, 99, 235, 0.2);
+        color: #60a5fa;
+        border: 1px solid rgba(96, 165, 250, 0.35);
+        border-radius: 6px;
+        padding: 3px 8px;
+        font-size: 12px;
+        font-weight: 600;
+      }
+      .title-input {
+        background: var(--bg);
+        color: var(--ink);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 5px 10px;
+        font-size: 13px;
+        width: 160px;
+        outline: none;
+      }
+      .title-input:focus {
+        border-color: #60a5fa;
+      }
+      .stats {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        font-size: 13px;
+        color: var(--mute);
+      }
+      .stats strong {
+        color: var(--ink);
+        font-size: 16px;
+        margin-left: 4px;
+      }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 18px;
+      }
+      .card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 14px;
+      }
+      .card-title {
+        font-size: 14px;
+        font-weight: 600;
+      }
+      .delay-select {
+        background: var(--bg);
+        color: var(--ink);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 4px 8px;
+        font-size: 12px;
+      }
+      .stage {
+        min-height: 150px;
+        background: var(--card);
+        border: 1px dashed var(--line);
+        border-radius: 10px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        padding: 20px;
+      }
+      .stage-hint {
+        font-size: 13px;
+        color: var(--mute);
+      }
+      .btn-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 14px;
+        justify-content: center;
+      }
+      .target-btn {
+        border: 2px solid rgba(255, 255, 255, 0.22);
+        border-radius: 12px;
+        color: #fff;
+        font-size: 16px;
+        font-weight: 700;
+        padding: 14px 28px;
+        cursor: pointer;
+        letter-spacing: 0.5px;
+        transition: transform 0.08s ease, filter 0.12s ease;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .target-btn:hover {
+        filter: brightness(1.08);
+      }
+      .target-btn:active {
+        transform: scale(0.97);
+      }
+      .btn-start {
+        background: var(--blue);
+      }
+      .btn-claim {
+        background: var(--green);
+      }
+      .btn-again {
+        background: var(--amber);
+      }
+      .btn-cancel {
+        background: #374151;
+      }
+      .btn-hold {
+        background: var(--purple);
+        width: 100%;
+        justify-content: center;
+        padding: 12px 16px;
+        font-size: 14px;
+      }
+      .btn-reset {
+        background: transparent;
+        border: 1px solid var(--line);
+        color: var(--mute);
+        border-radius: 6px;
+        padding: 5px 10px;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .btn-reset:hover {
+        color: var(--ink);
+        border-color: var(--mute);
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 12px;
+      }
+      .mini-card {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .mini-title {
+        font-size: 12px;
+        color: var(--mute);
+        display: flex;
+        justify-content: space-between;
+      }
+      .text-box {
+        width: 100%;
+        background: var(--bg);
+        color: var(--ink);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 9px 10px;
+        font-size: 13px;
+        outline: none;
+      }
+      .text-box:focus {
+        border-color: #60a5fa;
+      }
+      .slider-track {
+        position: relative;
+        height: 42px;
+        background: var(--bg);
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        overflow: hidden;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 12px;
+        color: var(--mute);
+      }
+      .slider-knob {
+        position: absolute;
+        left: 3px;
+        top: 3px;
+        width: 34px;
+        height: 34px;
+        border-radius: 999px;
+        background: #0ea5e9;
+        color: #fff;
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: grab;
+        border: 2px solid rgba(255, 255, 255, 0.35);
+      }
+      .log-box {
+        background: var(--bg);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 10px 12px;
+        height: 150px;
+        overflow-y: auto;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        line-height: 1.6;
+        color: var(--mute);
+        user-select: text;
+      }
+      .log-line {
+        display: flex;
+        gap: 10px;
+      }
+      .log-time {
+        color: #64748b;
+        flex-shrink: 0;
+      }
+      .log-msg {
+        color: var(--ink);
+      }
+      .dot {
+        position: fixed;
+        width: 14px;
+        height: 14px;
+        border-radius: 999px;
+        background: rgba(250, 204, 21, 0.85);
+        border: 2px solid #fff;
+        pointer-events: none;
+        transform: translate(-50%, -50%);
+        animation: pop 0.55s ease-out forwards;
+      }
+      @keyframes pop {
+        0% {
+          opacity: 1;
+          transform: translate(-50%, -50%) scale(0.7);
+        }
+        100% {
+          opacity: 0;
+          transform: translate(-50%, -50%) scale(2.1);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="app">
+      <header class="header">
+        <div class="title-wrap">
+          <span class="badge">测试页</span>
+          <input id="winName" class="title-input" type="text" value="测试窗口 1" title="修改后同步更新窗口标题，方便多开区分" />
+        </div>
+        <div class="stats">
+          <span>完成轮数<strong id="roundCount">0</strong></span>
+          <span>总点击<strong id="clickCount">0</strong></span>
+          <button id="resetBtn" class="btn-reset" type="button">重置</button>
+        </div>
+      </header>
+
+      <!-- 主循环流程：适合测试 tap -> waitFor -> tap -> 循环 -->
+      <section class="card">
+        <div class="card-head">
+          <span class="card-title">循环流程测试（点击 → 等待切换 → 领取 → 再来一局）</span>
+          <label style="font-size: 12px; color: var(--mute)">
+            切换延迟
+            <select id="delaySelect" class="delay-select">
+              <option value="0">0 ms</option>
+              <option value="500" selected>500 ms</option>
+              <option value="1500">1500 ms</option>
+              <option value="3000">3000 ms</option>
+            </select>
+          </label>
+        </div>
+        <div id="stage" class="stage"></div>
+      </section>
+
+      <!-- 附加交互：长按、键盘输入、滑动 -->
+      <section class="grid">
+        <div class="mini-card">
+          <div class="mini-title">
+            <span>长按测试 (≥500ms)</span>
+            <strong id="holdCount" style="color: var(--ink)">0</strong>
+          </div>
+          <button id="holdBtn" class="target-btn btn-hold" type="button">长按蓄力</button>
+        </div>
+
+        <div class="mini-card">
+          <div class="mini-title">
+            <span>输入 & 回车测试</span>
+            <strong id="submitCount" style="color: var(--ink)">0</strong>
+          </div>
+          <input id="textInput" class="text-box" type="text" placeholder="点击输入后按 Enter" />
+        </div>
+
+        <div class="mini-card">
+          <div class="mini-title">
+            <span>滑动解锁测试</span>
+            <strong id="swipeCount" style="color: var(--ink)">0</strong>
+          </div>
+          <div id="sliderTrack" class="slider-track">
+            <span>向右拖到底</span>
+            <div id="sliderKnob" class="slider-knob">»</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 实时动作日志 -->
+      <section class="card">
+        <div class="card-head" style="margin-bottom: 10px">
+          <span class="card-title">页面事件日志</span>
+          <span id="lastPoint" style="font-size: 12px; color: var(--mute)">最近点击：—</span>
+        </div>
+        <div id="logBox" class="log-box"></div>
+      </section>
+    </main>
+
+    <script>
+      const params = new URLSearchParams(location.search);
+      const winNameInput = document.getElementById('winName');
+      const stageEl = document.getElementById('stage');
+      const delaySelect = document.getElementById('delaySelect');
+      const roundEl = document.getElementById('roundCount');
+      const clickEl = document.getElementById('clickCount');
+      const holdEl = document.getElementById('holdCount');
+      const submitEl = document.getElementById('submitCount');
+      const swipeEl = document.getElementById('swipeCount');
+      const logBox = document.getElementById('logBox');
+      const lastPointEl = document.getElementById('lastPoint');
+
+      let step = 'start'; // 'start' | 'loading' | 'claim' | 'done'
+      let rounds = 0;
+      let clicks = 0;
+      let holds = 0;
+      let submits = 0;
+      let swipes = 0;
+      let timer = null;
+
+      function syncTitle() {
+        const name = winNameInput.value.trim() || '测试窗口';
+        document.title = `LiverGuard · ${name}`;
+      }
+      if (params.get('name')) winNameInput.value = params.get('name');
+      syncTitle();
+      winNameInput.addEventListener('input', syncTitle);
+
+      function addLog(msg) {
+        const now = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+        const row = document.createElement('div');
+        row.className = 'log-line';
+        row.innerHTML = `<span class="log-time">${now}</span><span class="log-msg">${msg}</span>`;
+        logBox.appendChild(row);
+        logBox.scrollTop = logBox.scrollHeight;
+      }
+
+      document.addEventListener('pointerdown', (e) => {
+        clicks += 1;
+        clickEl.textContent = String(clicks);
+        lastPointEl.textContent = `最近点击：(${Math.round(e.clientX)}, ${Math.round(e.clientY)})`;
+        const dot = document.createElement('div');
+        dot.className = 'dot';
+        dot.style.left = `${e.clientX}px`;
+        dot.style.top = `${e.clientY}px`;
+        document.body.appendChild(dot);
+        setTimeout(() => dot.remove(), 600);
+      });
+
+      function transition(next) {
+        clearTimeout(timer);
+        const delay = Number(delaySelect.value) || 0;
+        if (delay > 0) {
+          step = 'loading';
+          renderStage();
+          timer = setTimeout(() => {
+            step = next;
+            renderStage();
+          }, delay);
+        } else {
+          step = next;
+          renderStage();
+        }
+      }
+
+      function renderStage() {
+        if (step === 'loading') {
+          stageEl.innerHTML = `<div class="stage-hint">正在加载下一步…（适合测试 waitFor 等待）</div>`;
+          return;
+        }
+        if (step === 'start') {
+          stageEl.innerHTML = `
+            <div class="stage-hint">步骤 1 / 3：点击下方蓝色按钮开始一轮</div>
+            <div class="btn-row">
+              <button class="target-btn btn-start" id="btnStart" type="button">▶ 开始挑战</button>
+            </div>
+          `;
+          document.getElementById('btnStart').onclick = () => {
+            addLog('点击「开始挑战」');
+            transition('claim');
+          };
+          return;
+        }
+        if (step === 'claim') {
+          stageEl.innerHTML = `
+            <div class="stage-hint">步骤 2 / 3：点击绿色按钮领取奖励</div>
+            <div class="btn-row">
+              <button class="target-btn btn-claim" id="btnClaim" type="button">★ 确认领取</button>
+              <button class="target-btn btn-cancel" id="btnCancel" type="button">取消</button>
+            </div>
+          `;
+          document.getElementById('btnClaim').onclick = () => {
+            rounds += 1;
+            roundEl.textContent = String(rounds);
+            addLog(`点击「确认领取」（已完成第 ${rounds} 轮）`);
+            transition('done');
+          };
+          document.getElementById('btnCancel').onclick = () => {
+            addLog('点击「取消」，返回步骤 1');
+            transition('start');
+          };
+          return;
+        }
+        stageEl.innerHTML = `
+          <div class="stage-hint">步骤 3 / 3：第 ${rounds} 轮结算完成</div>
+          <div class="btn-row">
+            <button class="target-btn btn-again" id="btnAgain" type="button">↻ 再来一局</button>
+          </div>
+        `;
+        document.getElementById('btnAgain').onclick = () => {
+          addLog('点击「再来一局」，回到步骤 1');
+          transition('start');
+        };
+      }
+
+      // 长按测试
+      const holdBtn = document.getElementById('holdBtn');
+      let holdTimer = null;
+      let holdDone = false;
+      holdBtn.addEventListener('pointerdown', () => {
+        holdDone = false;
+        holdBtn.textContent = '蓄力中…';
+        holdTimer = setTimeout(() => {
+          holdDone = true;
+          holds += 1;
+          holdEl.textContent = String(holds);
+          holdBtn.textContent = '蓄力成功 ✓';
+          addLog(`长按触发成功（累计 ${holds} 次）`);
+        }, 500);
+      });
+      const cancelHold = () => {
+        clearTimeout(holdTimer);
+        if (!holdDone) holdBtn.textContent = '长按蓄力';
+        else setTimeout(() => (holdBtn.textContent = '长按蓄力'), 400);
+      };
+      holdBtn.addEventListener('pointerup', cancelHold);
+      holdBtn.addEventListener('pointerleave', cancelHold);
+
+      // 输入 & 回车测试
+      const textInput = document.getElementById('textInput');
+      textInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          submits += 1;
+          submitEl.textContent = String(submits);
+          addLog(`提交输入：「${textInput.value}」（累计 ${submits} 次）`);
+          textInput.value = '';
+        }
+      });
+
+      // 滑动测试
+      const track = document.getElementById('sliderTrack');
+      const knob = document.getElementById('sliderKnob');
+      let dragging = false;
+      let startX = 0;
+      knob.addEventListener('pointerdown', (e) => {
+        dragging = true;
+        startX = e.clientX;
+        knob.setPointerCapture(e.pointerId);
+      });
+      knob.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        const max = track.clientWidth - knob.clientWidth - 6;
+        const dx = Math.max(0, Math.min(max, e.clientX - startX));
+        knob.style.left = `${3 + dx}px`;
+        if (dx >= max - 4) {
+          dragging = false;
+          swipes += 1;
+          swipeEl.textContent = String(swipes);
+          addLog(`滑动解锁成功（累计 ${swipes} 次）`);
+          setTimeout(() => (knob.style.left = '3px'), 250);
+        }
+      });
+      const endDrag = () => {
+        if (!dragging) return;
+        dragging = false;
+        knob.style.left = '3px';
+      };
+      knob.addEventListener('pointerup', endDrag);
+      knob.addEventListener('pointercancel', endDrag);
+
+      // 重置
+      document.getElementById('resetBtn').onclick = () => {
+        clearTimeout(timer);
+        step = 'start';
+        rounds = 0;
+        clicks = 0;
+        holds = 0;
+        submits = 0;
+        swipes = 0;
+        roundEl.textContent = '0';
+        clickEl.textContent = '0';
+        holdEl.textContent = '0';
+        submitEl.textContent = '0';
+        swipeEl.textContent = '0';
+        lastPointEl.textContent = '最近点击：—';
+        logBox.innerHTML = '';
+        renderStage();
+        addLog('测试页已重置');
+      };
+
+      renderStage();
+      addLog('测试页就绪，可开始录制或运行自动化脚本');
+    </script>
+  </body>
+</html>
