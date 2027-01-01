@@ -5,11 +5,19 @@ import { HEADER_IN_TOP } from '@/ir/nodeBox';
 import type { LiverGuardNode as LiverGuardNodeType } from '@/ir/graph';
 import { cn } from '@/lib/cn';
 import { useEditor } from '@/store/editor';
+import { useRuns } from '@/store/runs';
 import { TargetThumb } from './TargetThumb';
 
 function LiverGuardNodeView({ id, data, selected }: NodeProps<LiverGuardNodeType>) {
   const spec = NODE_SPECS[data.kind];
-  const runtime = useEditor((s) => s.runtime[id]);
+  const scriptId = useEditor((s) => s.scriptId);
+  const editorRuntime = useEditor((s) => s.runtime[id]);
+  const runRuntime = useRuns((s) => {
+    const focused = s.focusedRunId ? s.runs[s.focusedRunId] : undefined;
+    if (focused && focused.scriptId === scriptId) return focused.runtime[id];
+    return undefined;
+  });
+  const runtime = runRuntime ?? editorRuntime;
   const updateInternals = useUpdateNodeInternals();
   const handles = outputHandles(data.kind, data.params);
   const handleKey = handles.map((h) => h.id).join('|');

@@ -380,7 +380,7 @@ export const useEditor = create<EditorState>()((set, get) => {
           runStatus: state.runStatus === 'running' ? 'stopping' : state.runStatus,
           logs: [...state.logs, entry].slice(-LOG_LIMIT),
         }));
-      } else {
+      } else if (message.kind === 'done') {
         set({ runStatus: 'idle', lastResult: message.result });
       }
     },

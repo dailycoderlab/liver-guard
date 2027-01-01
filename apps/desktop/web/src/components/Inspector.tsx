@@ -5,6 +5,7 @@ import type { Condition } from '@/ir/model';
 import { msToSeconds, secondsToMs, settleSleep, sleepPatch } from '@/ir/sleep';
 import { clampSpread, describeSpread, MAX_SPREAD, MIN_SPREAD } from '@/ir/spread';
 import { useEditor } from '@/store/editor';
+import { activeRunsCount, useRuns } from '@/store/runs';
 import { setVarNames } from '@/ir/vars';
 import { ConditionEditor, parseVarValue } from './ConditionEditor';
 import { TargetMulti, TargetSelect } from './TargetFields';
@@ -51,7 +52,7 @@ export function Inspector() {
   const vars = useEditor(useShallow((s) => setVarNames(s.flow.nodes)));
   const updateNode = useEditor((s) => s.updateNode);
   const deleteNode = useEditor((s) => s.deleteNode);
-  const locked = useEditor((s) => s.runStatus !== 'idle');
+  const locked = useRuns((s) => activeRunsCount(s.runs) > 0);
 
   if (!node) return <Empty>{count > 1 ? `已选中 ${count} 个节点` : '选中一个节点以编辑它的属性'}</Empty>;
 

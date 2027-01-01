@@ -7,6 +7,7 @@ import { ImportShareDialog } from '@/components/ImportShareDialog';
 import { Inspector } from '@/components/Inspector';
 import { LivePanel } from '@/components/LivePanel';
 import { LogPanel } from '@/components/LogPanel';
+import { RunWorkspace } from '@/components/RunWorkspace';
 import { Palette } from '@/components/Palette';
 import { Splitter } from '@/components/Splitter';
 import { PermissionGate } from '@/components/PermissionGate';
@@ -17,9 +18,10 @@ import { UpdateDialog } from '@/components/UpdateDialog';
 import { Empty } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { MIN_CENTER_HEIGHT, MIN_CENTER_WIDTH } from '@/lib/layout';
-import { openScript, refreshScripts, resolveUnsaved, runScript, save } from '@/store/actions';
+import { openScript, refreshScripts, resolveUnsaved } from '@/store/actions';
 import { useEditor } from '@/store/editor';
 import { useHub } from '@/store/hub';
+import { activeRunsCount, useRuns } from '@/store/runs';
 import { useUi, type LeftTab, type RightTab } from '@/store/ui';
 
 const LEFT_TABS: [LeftTab, string][] = [
@@ -44,35 +46,6 @@ function Tabs<T extends string>({ tabs, value, onChange }: { tabs: [T, string][]
   );
 }
 
-function useShortcuts() {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const mod = e.metaKey || e.ctrlKey;
-      if (!mod) return;
-      const editing = (e.target as HTMLElement | null)?.closest('input, textarea, select');
-      const key = e.key.toLowerCase();
-      if (key === 's') {
-        e.preventDefault();
-        void save();
-      } else if (key === 'z' && !editing) {
-        e.preventDefault();
-        const state = useEditor.getState();
-        if (state.runStatus !== 'idle') return;
-        if (e.shiftKey) state.redo();
-        else state.undo();
-      } else if (key === 'y' && !editing) {
-        e.preventDefault();
-        useEditor.getState().redo();
-      } else if (key === 'enter') {
-        e.preventDefault();
-        void runScript();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
-}
-
 /** Ask before quitting with an active run or unsaved edits. */
 function useCloseGuard() {
   useEffect(() => {
@@ -91,8 +64,9 @@ function useCloseGuard() {
         if (active) return;
         active = true;
         try {
-          const { runStatus, dirty } = useEditor.getState();
-          if (runStatus === 'idle' && !dirty) {
+          const { dirty } = useEditor.getState();
+          const runningCount = activeRunsCount(useRuns.getState().runs);
+          if (runningCount === 0 && !dirty) {
             await backend.quitApp();
             return;
           }
@@ -100,10 +74,13 @@ function useCloseGuard() {
           await win.unminimize().catch(() => undefined);
           await win.show().catch(() => undefined);
           await win.setFocus().catch(() => undefined);
-          if (runStatus !== 'idle') {
+          if (runningCount > 0) {
             const ok = await confirmDialog({
               title: '脚本正在运行',
-              message: '退出 LiverGuard 会立即停止当前正在运行的脚本。确定退出？',
+              message:
+                runningCount > 1
+                  ? `当前有 ${runningCount} 个窗口脚本正在运行，退出 LiverGuard 会立即停止全部任务。确定退出？`
+                  : '退出 LiverGuard 会立即停止当前正在运行的脚本。确定退出？',
               confirmText: '停止并退出',
               danger: true,
             });
@@ -179,8 +156,8 @@ export function App() {
   const importShareDialog = useUi((s) => s.importShareDialog);
   const closeImportShare = useUi((s) => s.closeImportShare);
   const set = useUi((s) => s.set);
+  const mode = useUi((s) => s.mode);
   const scriptId = useEditor((s) => s.scriptId);
-  useShortcuts();
   useCloseGuard();
   useDeepLink();
 
@@ -194,7 +171,10 @@ export function App() {
     <PermissionGate>
       <div className="flex h-full flex-col">
         <TopBar />
-        <div className="flex min-h-0 flex-1">
+        {mode === 'run' ? (
+          <RunWorkspace />
+        ) : (
+          <div className="flex min-h-0 flex-1">
           <aside style={{ width: leftWidth, maxWidth: `calc(100vw - ${rightWidth + MIN_CENTER_WIDTH}px)` }} className="relative flex shrink-0 flex-col border-r border-line bg-panel">
             <Splitter edge="right" size="leftWidth" />
             <Tabs tabs={LEFT_TABS} value={leftTab} onChange={(v) => set({ leftTab: v })} />
@@ -238,7 +218,8 @@ export function App() {
               </div>
             </div>
           </aside>
-        </div>
+          </div>
+        )}
       </div>
       {toast && (
         <div className={cn('fixed bottom-6 left-1/2 z-[60] -translate-x-1/2 rounded-lg border px-4 py-2 shadow-xl', toast.tone === 'error' ? 'border-danger/60 bg-danger text-white' : 'border-line bg-raised text-ink')}>{toast.text}</div>

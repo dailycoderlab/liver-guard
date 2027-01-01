@@ -5,11 +5,20 @@ use liverguard_ir::{Bounds, Rect};
 use serde::{Deserialize, Serialize};
 
 /// What a script drives: the whole display or a single window.
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Surface {
     FullScreen,
     Window { number: i64 },
+}
+
+impl Surface {
+    pub fn fallback_label(self) -> String {
+        match self {
+            Surface::FullScreen => "整个屏幕".to_string(),
+            Surface::Window { number } => format!("窗口 #{number}"),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]

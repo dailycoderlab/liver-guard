@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { backend, type HubUpdateCandidate } from '@/api';
 import { openScript, refreshScripts } from './actions';
 import { useEditor } from './editor';
+import { hasActiveRuns } from './runs';
 import { useUi } from './ui';
 
 interface HubStore {
@@ -20,7 +21,7 @@ export const useHub = create<HubStore>()((set, get) => ({
     if (get().checking) return;
     set({ checking: true });
     try {
-      const allowAuto = useEditor.getState().runStatus === 'idle';
+      const allowAuto = !hasActiveRuns();
       const report = await backend.hubSyncCheck(allowAuto);
       const pendingByScript: Record<string, HubUpdateCandidate> = {};
       for (const item of report.pending) {

@@ -24,8 +24,14 @@ pub enum TrayRunStatus {
         round: u32,
         total_rounds: u32,
     },
+    RunningMany {
+        count: usize,
+    },
     Stopping {
         script: String,
+    },
+    StoppingMany {
+        count: usize,
     },
 }
 
@@ -46,8 +52,9 @@ impl<R: Runtime> TrayState<R> {
     }
 
     pub fn set_run_status(&self, app: &AppHandle<R>, status: TrayRunStatus) {
-        let (menu_text, tooltip, can_stop) = format_status(&status);
+        let (menu_text, tooltip, can_stop, stop_label) = format_status(&status);
         let _ = self.status_item.set_text(&menu_text);
+        let _ = self.stop_item.set_text(stop_label);
         let _ = self.stop_item.set_enabled(can_stop);
         if let Some(tray) = app.tray_by_id(TRAY_ID) {
             let _ = tray.set_tooltip(Some(&tooltip));
@@ -55,12 +62,13 @@ impl<R: Runtime> TrayState<R> {
     }
 }
 
-fn format_status(status: &TrayRunStatus) -> (String, String, bool) {
+fn format_status(status: &TrayRunStatus) -> (String, String, bool, &'static str) {
     match status {
         TrayRunStatus::Idle => (
             "状态：空闲".to_string(),
             "LiverGuard — 空闲".to_string(),
             false,
+            "停止脚本",
         ),
         TrayRunStatus::Running {
             script,
@@ -76,12 +84,26 @@ fn format_status(status: &TrayRunStatus) -> (String, String, bool) {
                 format!("运行中：{detail}"),
                 format!("LiverGuard — 运行中：{detail}"),
                 true,
+                "停止脚本",
             )
         }
+        TrayRunStatus::RunningMany { count } => (
+            format!("运行中：{count} 个窗口"),
+            format!("LiverGuard — 运行中：{count} 个窗口"),
+            true,
+            "停止全部任务",
+        ),
         TrayRunStatus::Stopping { script } => (
             format!("正在停止：{script}"),
             format!("LiverGuard — 正在停止：{script}"),
             false,
+            "停止脚本",
+        ),
+        TrayRunStatus::StoppingMany { count } => (
+            format!("正在停止：{count} 个窗口"),
+            format!("LiverGuard — 正在停止：{count} 个窗口"),
+            false,
+            "停止全部任务",
         ),
     }
 }
@@ -112,9 +134,8 @@ pub fn init(app: &tauri::App) -> tauri::Result<()> {
             MENU_TOGGLE => toggle_main_window(app),
             MENU_STOP => {
                 let state = app.state::<AppState>();
-                if let Some(script) = state.request_stop("tray") {
-                    set_run_status(app, TrayRunStatus::Stopping { script });
-                }
+                state.request_stop_all("tray");
+                state.sync_tray(app);
             }
             MENU_QUIT => request_quit(app),
             _ => {}
@@ -187,7 +208,7 @@ pub fn request_quit(app: &AppHandle) {
         let state = app.state::<AppState>();
         state.mark_exiting();
         state.stop_live();
-        let _ = state.request_stop("quit");
+        state.request_stop_all("quit");
         app.exit(0);
     }
 }
@@ -198,12 +219,13 @@ mod tests {
 
     #[test]
     fn status_labels_cover_idle_single_and_multi_round() {
-        let (menu, tip, stop) = format_status(&TrayRunStatus::Idle);
+        let (menu, tip, stop, stop_label) = format_status(&TrayRunStatus::Idle);
         assert_eq!(menu, "状态：空闲");
         assert_eq!(tip, "LiverGuard — 空闲");
         assert!(!stop);
+        assert_eq!(stop_label, "停止脚本");
 
-        let (menu, tip, stop) = format_status(&TrayRunStatus::Running {
+        let (menu, tip, stop, stop_label) = format_status(&TrayRunStatus::Running {
             script: "契灵".into(),
             round: 1,
             total_rounds: 1,
@@ -211,8 +233,9 @@ mod tests {
         assert_eq!(menu, "运行中：契灵");
         assert_eq!(tip, "LiverGuard — 运行中：契灵");
         assert!(stop);
+        assert_eq!(stop_label, "停止脚本");
 
-        let (menu, tip, stop) = format_status(&TrayRunStatus::Running {
+        let (menu, tip, stop, _) = format_status(&TrayRunStatus::Running {
             script: "契灵".into(),
             round: 3,
             total_rounds: 10,
@@ -221,10 +244,21 @@ mod tests {
         assert_eq!(tip, "LiverGuard — 运行中：契灵（第 3/10 轮）");
         assert!(stop);
 
-        let (menu, _, stop) = format_status(&TrayRunStatus::Stopping {
+        let (menu, tip, stop, stop_label) = format_status(&TrayRunStatus::RunningMany { count: 3 });
+        assert_eq!(menu, "运行中：3 个窗口");
+        assert_eq!(tip, "LiverGuard — 运行中：3 个窗口");
+        assert!(stop);
+        assert_eq!(stop_label, "停止全部任务");
+
+        let (menu, _, stop, _) = format_status(&TrayRunStatus::Stopping {
             script: "契灵".into(),
         });
         assert_eq!(menu, "正在停止：契灵");
         assert!(!stop);
+
+        let (menu, _, stop, stop_label) = format_status(&TrayRunStatus::StoppingMany { count: 2 });
+        assert_eq!(menu, "正在停止：2 个窗口");
+        assert!(!stop);
+        assert_eq!(stop_label, "停止全部任务");
     }
 }

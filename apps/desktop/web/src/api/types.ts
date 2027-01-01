@@ -81,6 +81,7 @@ export interface ProbeRow {
 }
 
 export type NodeState = 'running' | 'ok' | 'failed';
+export type InputState = 'idle' | 'waitingLock' | 'injecting';
 
 export interface RunResult {
   state: 'done' | 'failed' | 'stopped';
@@ -95,12 +96,19 @@ export interface RunResult {
 export type RunMessage =
   | { kind: 'log'; level: string; event: string; payload: unknown }
   | { kind: 'node'; nodeId: string; state: NodeState; score?: number; point?: [number, number]; message?: string }
+  | { kind: 'input_state'; state: InputState }
   | { kind: 'stopping'; source: string }
   | { kind: 'done'; runId: string; result: RunResult };
+
+export interface RunStartOptions {
+  surfaceLabel?: string;
+  hideOnRun?: boolean;
+}
 
 export interface RunSummary extends Partial<RunResult> {
   id: string;
   script?: string;
+  surface?: string;
 }
 
 export interface RunDetail {
@@ -365,8 +373,9 @@ export interface Backend {
   assetPng(sha: string): Promise<Blob>;
 
   /** `repeat` is how many times the whole graph is walked in this one run (at least 1). */
-  runStart(ir: IrDoc, surface: Surface, repeat: number, onMessage: (message: RunMessage) => void): Promise<string>;
-  runStop(): Promise<void>;
+  runStart(ir: IrDoc, surface: Surface, repeat: number, onMessage: (message: RunMessage) => void, options?: RunStartOptions): Promise<string>;
+  /** Stop one run when `runId` is given, or every active run when omitted. */
+  runStop(runId?: string): Promise<void>;
   probe(ir: IrDoc, surface: Surface): Promise<ProbeRow[]>;
   listRuns(): Promise<RunSummary[]>;
   getRun(id: string): Promise<RunDetail>;

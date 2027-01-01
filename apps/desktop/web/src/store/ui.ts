@@ -6,9 +6,11 @@ import { applyTheme, loadTheme, saveTheme, type Theme } from '@/lib/theme';
 export type LeftTab = 'scripts' | 'nodes' | 'targets';
 export type RightTab = 'inspector' | 'live';
 export type BottomTab = 'logs' | 'problems' | 'probe';
+export type AppMode = 'edit' | 'run';
 
 interface UiState extends PanelSizes {
   theme: Theme;
+  mode: AppMode;
   leftTab: LeftTab;
   rightTab: RightTab;
   bottomTab: BottomTab;
@@ -41,6 +43,7 @@ let importShareNonce = 0;
 export const useUi = create<UiState>()((set, get) => ({
   ...loadSizes(),
   theme: loadTheme(),
+  mode: 'edit',
   leftTab: 'scripts',
   rightTab: 'inspector',
   bottomTab: 'logs',

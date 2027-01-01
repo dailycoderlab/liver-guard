@@ -115,7 +115,13 @@ async function frame(type: string): Promise<FramePacket> {
 
 // ------------------------------------------------------------------ running
 
-let stopFlag = false;
+interface MockRun {
+  stop: boolean;
+  surfaceKey: string;
+  emit: (m: RunMessage) => void;
+}
+const activeRuns = new Map<string, MockRun>();
+const mockSurfaceKey = (surface: Surface) => (surface.kind === 'fullScreen' ? 'full' : `win:${surface.number}`);
 
 /** The happy-path handle(s) the fake run follows. */
 function nextHandle(kind: string): string[] {
@@ -134,16 +140,17 @@ function nextHandle(kind: string): string[] {
   }
 }
 
-async function simulate(ir: IrDoc, repeat: number, emit: (m: RunMessage) => void): Promise<RunMessage & { kind: 'done' }> {
+async function simulate(ir: IrDoc, repeat: number, run: MockRun): Promise<RunMessage & { kind: 'done' }> {
+  const { emit } = run;
   const startedAt = Date.now();
   let steps = 0;
   emit({ kind: 'log', level: 'info', event: 'run_start', payload: { script: ir.meta.name, mock: true } });
   const rounds = Math.max(1, Math.round(repeat) || 1);
-  for (let round = 1; round <= rounds && !stopFlag; round += 1) {
+  for (let round = 1; round <= rounds && !run.stop; round += 1) {
     if (rounds > 1) emit({ kind: 'log', level: 'info', event: 'round_start', payload: { round, total: rounds } });
-    steps = await simulateRound(ir, emit, steps);
+    steps = await simulateRound(ir, run, steps);
   }
-  const state = stopFlag ? 'stopped' : 'done';
+  const state = run.stop ? 'stopped' : 'done';
   emit({ kind: 'log', level: 'info', event: state === 'done' ? 'run_done' : 'run_stopped', payload: { steps, rounds } });
   return {
     kind: 'done',
@@ -153,15 +160,23 @@ async function simulate(ir: IrDoc, repeat: number, emit: (m: RunMessage) => void
 }
 
 /** One walk from `start`; returns the running step total. */
-async function simulateRound(ir: IrDoc, emit: (m: RunMessage) => void, before: number): Promise<number> {
+async function simulateRound(ir: IrDoc, run: MockRun, before: number): Promise<number> {
+  const { emit } = run;
   let steps = before;
   const flow = ir.flow;
   let node = flow.nodes.find((n) => n.type === 'start');
   const loops = new Map<string, number>();
-  while (node && !stopFlag && steps - before < 200) {
+  while (node && !run.stop && steps - before < 200) {
     const current = node;
     if (current.type !== 'start') emit({ kind: 'node', nodeId: current.id, state: 'running' });
+    const isInput = current.type === 'tap' || current.type === 'longPress' || current.type === 'swipe' || current.type === 'key' || current.type === 'text';
+    if (isInput) {
+      emit({ kind: 'input_state', state: 'waitingLock' });
+      await sleep(60);
+      emit({ kind: 'input_state', state: 'injecting' });
+    }
     await sleep(current.type === 'start' ? 10 : 350);
+    if (isInput) emit({ kind: 'input_state', state: 'idle' });
     if (current.type === 'log') emit({ kind: 'log', level: String(current.data.level ?? 'info'), event: 'script_log', payload: { stepId: current.id, msg: current.data.msg } });
     if (current.type === 'tap') emit({ kind: 'log', level: 'info', event: 'tap', payload: { stepId: current.id, target: current.data.target, score: 0.93 } });
     if (current.type !== 'start') emit({ kind: 'node', nodeId: current.id, state: 'ok', score: current.type === 'tap' ? 0.93 : undefined });
@@ -635,18 +650,42 @@ export const mockBackend: Backend = {
     return blob;
   },
 
-  async runStart(ir, _surface, repeat, onMessage) {
-    stopFlag = false;
+  async runStart(ir, surface, repeat, onMessage, options) {
+    const surfaceKey = mockSurfaceKey(surface);
+    for (const existing of activeRuns.values()) {
+      if (existing.surfaceKey === surfaceKey) {
+        throw new Error(`「${options?.surfaceLabel ?? surfaceKey}」已有脚本正在运行`);
+      }
+    }
     const id = newId();
-    simulate(ir, repeat, onMessage).then((done) => {
+    const run: MockRun = { stop: false, surfaceKey, emit: onMessage };
+    activeRuns.set(id, run);
+    simulate(ir, repeat, run).then((done) => {
+      activeRuns.delete(id);
       onMessage(done);
       const runs = load<RunSummary[]>(RUNS_KEY, []);
-      localStorage.setItem(RUNS_KEY, JSON.stringify([{ id: done.runId, script: ir.meta.name, ...done.result }, ...runs].slice(0, 30)));
+      localStorage.setItem(
+        RUNS_KEY,
+        JSON.stringify([{ id: done.runId, script: ir.meta.name, surface: options?.surfaceLabel, ...done.result }, ...runs].slice(0, 30)),
+      );
     });
     return id;
   },
-  async runStop() {
-    stopFlag = true;
+  async runStop(runId) {
+    if (runId) {
+      const run = activeRuns.get(runId);
+      if (run && !run.stop) {
+        run.stop = true;
+        run.emit({ kind: 'stopping', source: 'ui' });
+      }
+      return;
+    }
+    for (const run of activeRuns.values()) {
+      if (!run.stop) {
+        run.stop = true;
+        run.emit({ kind: 'stopping', source: 'ui' });
+      }
+    }
   },
   async probe(ir): Promise<ProbeRow[]> {
     return Object.keys(ir.targets).map((target, i) => ({

@@ -4,7 +4,8 @@
 //! a sync command would block the window. `Frame` is `!Send` (it caches), so
 //! frames never cross threads: only the pixel `Mat` and its bounds do.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -14,7 +15,10 @@ use liverguard_cloud::{
     LoginPollResult, LoginSession, MyShareItem, PublishHubInput, ShareClient, SharePreview,
     ShareReceipt,
 };
-use liverguard_engine::{Driver, DriverError, EventSink, ProbeRow, RunEvent, RunResult, RunState};
+use liverguard_engine::{
+    ArbitratedDriver, Driver, DriverError, EventSink, InputArbitrator, InputStateSink, ProbeRow,
+    RunEvent, RunResult, RunState,
+};
 use liverguard_ir::{Bounds, IrDoc, Problem, Rect, Target};
 use liverguard_notify::NotifyConfig;
 use liverguard_store::{
@@ -61,6 +65,9 @@ struct ActiveRun {
     stop: Arc<AtomicBool>,
     channel: Channel<Value>,
     script_name: String,
+    surface: Surface,
+    round: Arc<AtomicU32>,
+    total_rounds: u32,
 }
 
 pub struct AppState {
@@ -69,8 +76,9 @@ pub struct AppState {
     surface: Mutex<Surface>,
     pinned: Mutex<Option<Pinned>>,
     live: Mutex<Option<LiveHandle>>,
-    run_slot: Arc<Mutex<Option<ActiveRun>>>,
-    run_thread: Arc<Mutex<Option<JoinHandle<()>>>>,
+    runs: Arc<Mutex<HashMap<String, ActiveRun>>>,
+    run_threads: Arc<Mutex<HashMap<String, JoinHandle<()>>>>,
+    input_arbitrator: InputArbitrator,
     exiting: AtomicBool,
     pending_deep_link: Mutex<Option<String>>,
 }
@@ -83,8 +91,9 @@ impl AppState {
             surface: Mutex::new(Surface::FullScreen),
             pinned: Mutex::new(None),
             live: Mutex::new(None),
-            run_slot: Arc::new(Mutex::new(None)),
-            run_thread: Arc::new(Mutex::new(None)),
+            runs: Arc::new(Mutex::new(HashMap::new())),
+            run_threads: Arc::new(Mutex::new(HashMap::new())),
+            input_arbitrator: InputArbitrator::new(),
             exiting: AtomicBool::new(false),
             pending_deep_link: Mutex::new(None),
         }
@@ -125,18 +134,69 @@ impl AppState {
             .unwrap_or_else(|_| AppConfig::default().close_to_tray)
     }
 
-    /// Signal the active run to stop and notify the frontend UI once.
-    /// Returns the running script name when a run was active.
-    pub fn request_stop(&self, source: &str) -> Option<String> {
-        let guard = self.run_slot.lock().unwrap();
-        let active = guard.as_ref()?;
+    fn compute_tray_status(runs: &HashMap<String, ActiveRun>) -> TrayRunStatus {
+        let total = runs.len();
+        if total == 0 {
+            return TrayRunStatus::Idle;
+        }
+        let all_stopping = runs.values().all(|r| r.stop.load(Ordering::Relaxed));
+        if total == 1 {
+            let run = runs.values().next().unwrap();
+            if all_stopping {
+                TrayRunStatus::Stopping {
+                    script: run.script_name.clone(),
+                }
+            } else {
+                TrayRunStatus::Running {
+                    script: run.script_name.clone(),
+                    round: run.round.load(Ordering::Relaxed).max(1),
+                    total_rounds: run.total_rounds,
+                }
+            }
+        } else if all_stopping {
+            TrayRunStatus::StoppingMany { count: total }
+        } else {
+            TrayRunStatus::RunningMany { count: total }
+        }
+    }
+
+    pub fn sync_tray(&self, app: &AppHandle) {
+        let status = {
+            let guard = self.runs.lock().unwrap();
+            Self::compute_tray_status(&guard)
+        };
+        tray::set_run_status(app, status);
+    }
+
+    /// Signal one run to stop and notify its frontend channel once.
+    pub fn request_stop_one(&self, run_id: &str, source: &str) -> bool {
+        let guard = self.runs.lock().unwrap();
+        let Some(active) = guard.get(run_id) else {
+            return false;
+        };
         let first = !active.stop.swap(true, Ordering::Relaxed);
         if first {
             let _ = active
                 .channel
                 .send(json!({ "kind": "stopping", "source": source }));
         }
-        Some(active.script_name.clone())
+        true
+    }
+
+    /// Signal every active run to stop and notify their frontend channels once.
+    pub fn request_stop_all(&self, source: &str) -> usize {
+        let guard = self.runs.lock().unwrap();
+        let mut count = 0;
+        for active in guard.values() {
+            count += 1;
+            let first = !active.stop.swap(true, Ordering::Relaxed);
+            if first {
+                let _ = active
+                    .channel
+                    .send(json!({ "kind": "stopping", "source": source }));
+            }
+        }
+        count
     }
 }
 
@@ -625,16 +685,22 @@ pub async fn open_web_page(path: String) -> CmdResult<()> {
 pub async fn quit_app(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
     state.mark_exiting();
     state.stop_live();
-    let _ = state.request_stop("quit");
-    let run_slot = state.run_slot.clone();
-    let run_thread = state.run_thread.clone();
+    let _ = state.request_stop_all("quit");
+    let runs = state.runs.clone();
+    let run_threads = state.run_threads.clone();
     blocking(move || {
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
-        while run_slot.lock().unwrap().is_some() && std::time::Instant::now() < deadline {
+        while !runs.lock().unwrap().is_empty() && std::time::Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(25));
         }
-        if run_slot.lock().unwrap().is_none() {
-            if let Some(handle) = run_thread.lock().unwrap().take() {
+        if runs.lock().unwrap().is_empty() {
+            let handles: Vec<JoinHandle<()>> = run_threads
+                .lock()
+                .unwrap()
+                .drain()
+                .map(|(_, h)| h)
+                .collect();
+            for handle in handles {
                 let _ = handle.join();
             }
         }
@@ -684,19 +750,24 @@ fn format_run_notification(
     rounds: u32,
     current_round: u32,
     result: &RunResult,
+    surface: Option<&str>,
 ) -> Option<(String, String)> {
+    let subject = match surface.filter(|s| !s.trim().is_empty()) {
+        Some(label) => format!("「{script}」（{label}）"),
+        None => format!("「{script}」"),
+    };
     match result.state {
         RunState::Stopped => None,
         RunState::Done => {
             let elapsed = format_elapsed(result.ended_at.saturating_sub(result.started_at));
             let body = if rounds > 1 {
                 format!(
-                    "「{script}」已完成（共 {rounds} 轮，{} 步，用时 {elapsed}）",
+                    "{subject}已完成（共 {rounds} 轮，{} 步，用时 {elapsed}）",
                     result.step_count
                 )
             } else {
                 format!(
-                    "「{script}」已完成（共 {} 步，用时 {elapsed}）",
+                    "{subject}已完成（共 {} 步，用时 {elapsed}）",
                     result.step_count
                 )
             };
@@ -710,9 +781,9 @@ fn format_run_notification(
                 .or(result.error_code.as_deref())
                 .unwrap_or("未知错误");
             let body = if rounds > 1 && current_round > 0 {
-                format!("「{script}」第 {current_round}/{rounds} 轮中止：{reason}")
+                format!("{subject}第 {current_round}/{rounds} 轮中止：{reason}")
             } else {
-                format!("「{script}」中止：{reason}")
+                format!("{subject}中止：{reason}")
             };
             Some(("LiverGuard · 运行失败".to_string(), body))
         }
@@ -994,25 +1065,47 @@ pub async fn run_start(
     ir: IrDoc,
     surface: Surface,
     repeat: u32,
+    surface_label: Option<String>,
+    hide_on_run: Option<bool>,
     on_message: Channel<Value>,
 ) -> CmdResult<String> {
     state.stop_live();
-    if let Some(prev) = state.run_thread.lock().unwrap().take() {
-        if prev.is_finished() {
-            let _ = prev.join();
+    {
+        let mut threads = state.run_threads.lock().unwrap();
+        let finished: Vec<String> = threads
+            .iter()
+            .filter_map(|(k, h)| h.is_finished().then(|| k.clone()))
+            .collect();
+        for key in finished {
+            if let Some(handle) = threads.remove(&key) {
+                let _ = handle.join();
+            }
         }
     }
+    let run_id = uuid::Uuid::new_v4().simple().to_string();
     let stop = Arc::new(AtomicBool::new(false));
+    let total_rounds = repeat.max(1);
+    let round = Arc::new(AtomicU32::new(1));
+    let resolved_label = surface_label
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| surface.fallback_label());
     {
-        let mut slot = state.run_slot.lock().unwrap();
-        if slot.is_some() {
-            return Err("已有脚本正在运行".to_string());
+        let mut runs = state.runs.lock().unwrap();
+        if runs.values().any(|r| r.surface == surface) {
+            return Err(format!("「{resolved_label}」已有脚本正在运行"));
         }
-        *slot = Some(ActiveRun {
-            stop: stop.clone(),
-            channel: on_message.clone(),
-            script_name: ir.meta.name.clone(),
-        });
+        runs.insert(
+            run_id.clone(),
+            ActiveRun {
+                stop: stop.clone(),
+                channel: on_message.clone(),
+                script_name: ir.meta.name.clone(),
+                surface,
+                round: round.clone(),
+                total_rounds,
+            },
+        );
     }
 
     let app_config = state
@@ -1020,28 +1113,22 @@ pub async fn run_start(
         .load_settings()
         .map(|s| s.app)
         .unwrap_or_default();
-    let total_rounds = repeat.max(1);
-    if app_config.hide_on_run {
+    let should_hide = hide_on_run.unwrap_or(app_config.hide_on_run);
+    if should_hide {
         tray::hide_main_window(&app);
     }
-    tray::set_run_status(
-        &app,
-        TrayRunStatus::Running {
-            script: ir.meta.name.clone(),
-            round: 1,
-            total_rounds,
-        },
-    );
+    state.sync_tray(&app);
 
     let store = state.store.clone();
-    let run_id = uuid::Uuid::new_v4().simple().to_string();
     let id = run_id.clone();
-    let release = state.run_slot.clone();
+    let runs_for_thread = state.runs.clone();
+    let arbitrator = state.input_arbitrator.clone();
     let app_for_thread = app.clone();
+    let label_for_thread = resolved_label.clone();
     let handle = std::thread::Builder::new()
-        .name("liverguard-run".into())
+        .name(format!("liverguard-run-{}", &run_id[..6]))
         .spawn(move || {
-            if app_config.hide_on_run {
+            if should_hide {
                 // Give the compositor a brief moment to remove the window before the first capture.
                 for _ in 0..6 {
                     if stop.load(Ordering::Relaxed) {
@@ -1055,17 +1142,25 @@ pub async fn run_start(
                 .then(|| platform::keep_awake(&format!("LiverGuard running {}", ir.meta.name)));
             let outcome = execute(
                 &app_for_thread,
+                &runs_for_thread,
+                arbitrator,
                 &store,
                 &ir,
                 surface,
+                &label_for_thread,
+                round,
                 total_rounds,
                 &id,
                 stop,
                 &on_message,
             );
             let _ = on_message.send(outcome.done_message);
-            *release.lock().unwrap() = None;
-            tray::set_run_status(&app_for_thread, TrayRunStatus::Idle);
+            let next_status = {
+                let mut guard = runs_for_thread.lock().unwrap();
+                guard.remove(&id);
+                AppState::compute_tray_status(&guard)
+            };
+            tray::set_run_status(&app_for_thread, next_status);
             if app_config.system_notify {
                 if let Some((title, body)) = outcome.notification {
                     let _ = send_system_notification(&app_for_thread, &title, &body, false);
@@ -1073,11 +1168,15 @@ pub async fn run_start(
             }
         })
         .map_err(|e| {
-            *state.run_slot.lock().unwrap() = None;
-            tray::set_run_status(&app, TrayRunStatus::Idle);
+            state.runs.lock().unwrap().remove(&run_id);
+            state.sync_tray(&app);
             err(e)
         })?;
-    *state.run_thread.lock().unwrap() = Some(handle);
+    state
+        .run_threads
+        .lock()
+        .unwrap()
+        .insert(run_id.clone(), handle);
     Ok(run_id)
 }
 
@@ -1086,21 +1185,30 @@ struct ExecuteOutcome {
     notification: Option<(String, String)>,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn execute(
     app: &AppHandle,
+    runs: &Arc<Mutex<HashMap<String, ActiveRun>>>,
+    arbitrator: InputArbitrator,
     store: &LocalStore,
     ir: &IrDoc,
     surface: Surface,
+    surface_label: &str,
+    current_round: Arc<AtomicU32>,
     repeat: u32,
     run_id: &str,
     stop: Arc<AtomicBool>,
     channel: &Channel<Value>,
 ) -> ExecuteOutcome {
-    let mut driver = platform::make_driver(surface);
+    let raw_driver = platform::make_driver(surface);
+    let state_channel = channel.clone();
+    let input_sink: InputStateSink = Arc::new(move |state| {
+        let _ = state_channel.send(json!({ "kind": "input_state", "state": state }));
+    });
+    let mut driver = ArbitratedDriver::new(raw_driver, arbitrator, stop.clone(), Some(input_sink));
     let events = channel.clone();
     let app_for_sink = app.clone();
-    let script_name = ir.meta.name.clone();
-    let current_round = Arc::new(std::sync::atomic::AtomicU32::new(1));
+    let runs_for_sink = runs.clone();
     let round_tracker = current_round.clone();
     let sink: EventSink = Arc::new(move |event| {
         if let RunEvent::Log {
@@ -1111,19 +1219,12 @@ fn execute(
         {
             if name == "round_start" {
                 let round = payload.get("round").and_then(|v| v.as_u64()).unwrap_or(1) as u32;
-                let total = payload
-                    .get("total")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(repeat as u64) as u32;
                 round_tracker.store(round, Ordering::Relaxed);
-                tray::set_run_status(
-                    &app_for_sink,
-                    TrayRunStatus::Running {
-                        script: script_name.clone(),
-                        round,
-                        total_rounds: total,
-                    },
-                );
+                let status = {
+                    let guard = runs_for_sink.lock().unwrap();
+                    AppState::compute_tray_status(&guard)
+                };
+                tray::set_run_status(&app_for_sink, status);
             }
         }
         if let Ok(value) = serde_json::to_value(event) {
@@ -1158,7 +1259,8 @@ fn execute(
             started_at: now,
             ended_at: now,
         };
-        let notification = format_run_notification(&ir.meta.name, repeat, 1, &result);
+        let notification =
+            format_run_notification(&ir.meta.name, repeat, 1, &result, Some(surface_label));
         ExecuteOutcome {
             done_message: json!({ "kind": "done", "runId": run_id, "result": result.to_json() }),
             notification,
@@ -1168,7 +1270,7 @@ fn execute(
     let assets = AssetStore::with_dir(store.assets_dir());
     match liverguard_engine::run_local(
         ir,
-        &mut *driver,
+        &mut driver,
         assets,
         run_id,
         stop,
@@ -1176,6 +1278,7 @@ fn execute(
             sink: Some(sink),
             rounds: repeat,
             alert,
+            surface_label: Some(surface_label.to_string()),
         },
     ) {
         Err(message) => failed(message),
@@ -1183,6 +1286,7 @@ fn execute(
             let mut record = result.to_json();
             record["summary"] = reporter.summary();
             record["script"] = Value::String(ir.meta.name.clone());
+            record["surface"] = Value::String(surface_label.to_string());
             let saved = store
                 .save_run(record, &reporter.jsonl())
                 .unwrap_or_else(|_| run_id.to_string());
@@ -1191,6 +1295,7 @@ fn execute(
                 repeat,
                 current_round.load(Ordering::Relaxed),
                 &result,
+                Some(surface_label),
             );
             ExecuteOutcome {
                 done_message: json!({ "kind": "done", "runId": saved, "result": result.to_json() }),
@@ -1201,9 +1306,18 @@ fn execute(
 }
 
 #[tauri::command]
-pub fn run_stop(app: AppHandle, state: State<'_, AppState>) {
-    if let Some(script) = state.request_stop("ui") {
-        tray::set_run_status(&app, TrayRunStatus::Stopping { script });
+pub fn run_stop(app: AppHandle, state: State<'_, AppState>, run_id: Option<String>) {
+    match run_id {
+        Some(id) => {
+            if state.request_stop_one(&id, "ui") {
+                state.sync_tray(&app);
+            }
+        }
+        None => {
+            if state.request_stop_all("ui") > 0 {
+                state.sync_tray(&app);
+            }
+        }
     }
 }
 
@@ -1244,12 +1358,14 @@ mod tests {
             started_at: 1000,
             ended_at: 66_000,
         };
-        let (title, body) = format_run_notification("契灵", 1, 1, &done).unwrap();
+        let (title, body) = format_run_notification("契灵", 1, 1, &done, None).unwrap();
         assert_eq!(title, "LiverGuard · 运行完成");
         assert_eq!(body, "「契灵」已完成（共 18 步，用时 1 分 5 秒）");
 
-        let (_, multi_body) = format_run_notification("契灵", 5, 5, &done).unwrap();
+        let (_, multi_body) =
+            format_run_notification("契灵", 5, 5, &done, Some("Game #1024")).unwrap();
         assert!(multi_body.contains("共 5 轮"));
+        assert!(multi_body.contains("（Game #1024）"));
 
         let failed = RunResult {
             state: RunState::Failed,
@@ -1260,7 +1376,7 @@ mod tests {
             started_at: 1000,
             ended_at: 4000,
         };
-        let (title, body) = format_run_notification("契灵", 10, 3, &failed).unwrap();
+        let (title, body) = format_run_notification("契灵", 10, 3, &failed, None).unwrap();
         assert_eq!(title, "LiverGuard · 运行失败");
         assert_eq!(body, "「契灵」第 3/10 轮中止：找不到目标 start");
 
@@ -1268,7 +1384,7 @@ mod tests {
             state: RunState::Stopped,
             ..done
         };
-        assert!(format_run_notification("契灵", 1, 1, &stopped).is_none());
+        assert!(format_run_notification("契灵", 1, 1, &stopped, None).is_none());
 
         assert_eq!(format_elapsed(300), "<1 秒");
         assert_eq!(format_elapsed(12_500), "12 秒");

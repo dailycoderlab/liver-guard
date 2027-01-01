@@ -5,6 +5,7 @@ import { backend, type HubUpdateCandidate } from '@/api';
 import { openScript, refreshScripts } from '@/store/actions';
 import { useEditor } from '@/store/editor';
 import { useHub } from '@/store/hub';
+import { activeRunsCount, useRuns } from '@/store/runs';
 import { useUi } from '@/store/ui';
 import { Button } from './ui';
 
@@ -15,12 +16,12 @@ export function HubUpdateDialog({
   candidate: HubUpdateCandidate | null;
   onClose: () => void;
 }) {
-  const runStatus = useEditor((s) => s.runStatus);
+  const activeRuns = useRuns((s) => activeRunsCount(s.runs));
   const [busy, setBusy] = useState<'overwrite' | 'copy' | 'ignore' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   if (!candidate) return null;
-  const running = runStatus !== 'idle';
+  const running = activeRuns > 0;
 
   const handleOverwrite = async () => {
     if (running) return;

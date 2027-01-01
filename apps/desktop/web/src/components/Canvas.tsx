@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { NODE_SPECS } from '@/ir/catalog';
 import { pointInRect, registerCanvasDrop } from '@/lib/paletteDrag';
 import { useEditor } from '@/store/editor';
+import { activeRunsCount, useRuns } from '@/store/runs';
 import { LiverGuardNodeComponent } from './LiverGuardNode';
 
 const nodeTypes: NodeTypes = { liverguard: LiverGuardNodeComponent };
@@ -11,8 +12,7 @@ const nodeTypes: NodeTypes = { liverguard: LiverGuardNodeComponent };
 function CanvasInner() {
   const nodes = useEditor((s) => s.flow.nodes);
   const edges = useEditor((s) => s.flow.edges);
-  // The graph is read-only while a run is in progress: node ids in the run overlay must keep meaning.
-  const locked = useEditor((s) => s.runStatus !== 'idle');
+  const locked = useRuns((s) => activeRunsCount(s.runs) > 0);
   const { onNodesChange, onEdgesChange, onConnect, beginDrag, addNode } = useEditor.getState();
   const flow = useReactFlow();
   const fitted = useRef<string | null>(null);
@@ -35,7 +35,7 @@ function CanvasInner() {
 
   useEffect(() => {
     return registerCanvasDrop((kind, clientX, clientY) => {
-      if (useEditor.getState().runStatus !== 'idle') return false;
+      if (activeRunsCount(useRuns.getState().runs) > 0) return false;
       if (!NODE_SPECS[kind]) return false;
       const rect = containerRef.current?.getBoundingClientRect();
       if (!rect || !pointInRect(clientX, clientY, rect)) return false;

@@ -108,6 +108,7 @@ pub struct Interpreter<'a> {
     /// The round being walked (1-based); stays on the failing round when a run fails.
     round: u32,
     alert: Option<(liverguard_notify::NotifyConfig, crate::alert::AlertSender)>,
+    surface_label: Option<String>,
     /// `step_count` when the current round began; `MAX_STEPS` is measured from here.
     round_first_step: u64,
     stagnation: u32,
@@ -136,6 +137,7 @@ impl<'a> Interpreter<'a> {
             rounds: 1,
             round: 0,
             alert: None,
+            surface_label: None,
             round_first_step: 0,
             stagnation: 0,
             last_action_hash: None,
@@ -147,6 +149,11 @@ impl<'a> Interpreter<'a> {
     /// Walk the graph this many times in one run (default 1, values below 1 count as 1).
     pub fn set_rounds(&mut self, rounds: u32) {
         self.rounds = rounds.max(1);
+    }
+
+    /// Optional human-readable target window label included in webhook alerts.
+    pub fn set_surface_label(&mut self, label: impl Into<String>) {
+        self.surface_label = Some(label.into());
     }
 
     /// Send a webhook message when the run ends in an unhandled failure, and, for a looping run
@@ -234,11 +241,14 @@ impl<'a> Interpreter<'a> {
         let Some((config, sender)) = self.alert.clone() else {
             return;
         };
+        let surface = self.surface_label.as_deref();
         let message = match result.state {
             RunState::Failed => {
-                crate::alert::failure_message(self.ir, result, self.round, self.rounds)
+                crate::alert::failure_message(self.ir, result, self.round, self.rounds, surface)
             }
-            RunState::Done => crate::alert::loop_done_message(self.ir, result, self.rounds),
+            RunState::Done => {
+                crate::alert::loop_done_message(self.ir, result, self.rounds, surface)
+            }
             _ => return,
         };
         match sender(&config, &message) {
@@ -693,22 +703,28 @@ impl<'a> Interpreter<'a> {
     ) -> RunResultOf<()> {
         let mut human_fields = serde_json::Map::new();
         let point = if human {
-            let (point, plan) = {
-                let mut rng = rand::rng();
-                let point = human::human_point(&hit.rect, hit.point, spread, &mut rng);
-                let from = self.driver.pointer_position()?;
-                (
-                    point,
-                    human::plan_click(
-                        from,
+            self.driver.begin_input_transaction()?;
+            let played = (|| -> RunResultOf<((f64, f64), human::Plan)> {
+                let (point, plan) = {
+                    let mut rng = rand::rng();
+                    let point = human::human_point(&hit.rect, hit.point, spread, &mut rng);
+                    let from = self.driver.pointer_position()?;
+                    (
                         point,
-                        hit.rect.w.min(hit.rect.h),
-                        duration_ms,
-                        &mut rng,
-                    ),
-                )
-            };
-            self.play(&plan)?;
+                        human::plan_click(
+                            from,
+                            point,
+                            hit.rect.w.min(hit.rect.h),
+                            duration_ms,
+                            &mut rng,
+                        ),
+                    )
+                };
+                self.play(&plan)?;
+                Ok((point, plan))
+            })();
+            self.driver.end_input_transaction();
+            let (point, plan) = played?;
             human_fields.insert("travelMs".into(), json!(round1(plan.travel_ms)));
             human_fields.insert("holdMs".into(), json!(round1(plan.hold_ms)));
             human_fields.insert("overshoot".into(), json!(plan.overshoot));
@@ -784,37 +800,45 @@ impl<'a> Interpreter<'a> {
         end_hit: Option<&Hit>,
     ) -> RunResultOf<()> {
         let surface = self.driver.bounds()?;
-        let (start, end, plan) = {
-            let mut rng = rand::rng();
-            let start = human::human_point(&start_hit.rect, start_hit.point, data.spread, &mut rng);
-            let end = match end_hit {
-                Some(hit) => human::human_point(&hit.rect, hit.point, data.spread, &mut rng),
-                None => {
-                    let vector = data.vector.unwrap_or([0.0, -0.3]);
-                    let nominal = (
-                        start.0 + vector[0] * surface.w,
-                        start.1 + vector[1] * surface.h,
-                    );
-                    let jittered = human::jitter_drag_end(start, nominal, data.spread, &mut rng);
-                    // A drag that runs off the captured surface would press into whatever is outside it.
-                    (
-                        jittered.0.clamp(surface.x, surface.x + surface.w),
-                        jittered.1.clamp(surface.y, surface.y + surface.h),
-                    )
-                }
+        self.driver.begin_input_transaction()?;
+        let played = (|| -> RunResultOf<((f64, f64), (f64, f64), human::Plan)> {
+            let (start, end, plan) = {
+                let mut rng = rand::rng();
+                let start =
+                    human::human_point(&start_hit.rect, start_hit.point, data.spread, &mut rng);
+                let end = match end_hit {
+                    Some(hit) => human::human_point(&hit.rect, hit.point, data.spread, &mut rng),
+                    None => {
+                        let vector = data.vector.unwrap_or([0.0, -0.3]);
+                        let nominal = (
+                            start.0 + vector[0] * surface.w,
+                            start.1 + vector[1] * surface.h,
+                        );
+                        let jittered =
+                            human::jitter_drag_end(start, nominal, data.spread, &mut rng);
+                        // A drag that runs off the captured surface would press into whatever is outside it.
+                        (
+                            jittered.0.clamp(surface.x, surface.x + surface.w),
+                            jittered.1.clamp(surface.y, surface.y + surface.h),
+                        )
+                    }
+                };
+                let from = self.driver.pointer_position()?;
+                let plan = human::plan_drag(
+                    from,
+                    start,
+                    start_hit.rect.w.min(start_hit.rect.h),
+                    end,
+                    data.duration_ms,
+                    &mut rng,
+                );
+                (start, end, plan)
             };
-            let from = self.driver.pointer_position()?;
-            let plan = human::plan_drag(
-                from,
-                start,
-                start_hit.rect.w.min(start_hit.rect.h),
-                end,
-                data.duration_ms,
-                &mut rng,
-            );
-            (start, end, plan)
-        };
-        self.play(&plan)?;
+            self.play(&plan)?;
+            Ok((start, end, plan))
+        })();
+        self.driver.end_input_transaction();
+        let (start, end, plan) = played?;
         self.reporter.log(
             "info",
             "swipe",

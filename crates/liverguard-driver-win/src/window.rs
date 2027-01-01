@@ -10,10 +10,10 @@ use windows::Win32::Graphics::Dwm::{
 };
 use windows::Win32::Graphics::Gdi::{MonitorFromPoint, HMONITOR, MONITOR_DEFAULTTOPRIMARY};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetAncestor, GetClassNameW, GetSystemMetrics, GetWindowLongW, GetWindowRect,
-    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
-    SetForegroundWindow, ShowWindow, GA_ROOT, GWL_EXSTYLE, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
-    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_RESTORE, WS_EX_TOOLWINDOW,
+    EnumWindows, GetAncestor, GetClassNameW, GetForegroundWindow, GetSystemMetrics, GetWindowLongW,
+    GetWindowRect, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
+    IsWindowVisible, SetForegroundWindow, ShowWindow, GA_ROOT, GWL_EXSTYLE, SM_CXVIRTUALSCREEN,
+    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_RESTORE, WS_EX_TOOLWINDOW,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -233,10 +233,22 @@ pub fn occluding_windows(target: &WindowInfo, min_overlap: f64) -> Vec<WindowInf
 pub fn activate(window: &WindowInfo) -> bool {
     unsafe {
         let handle = hwnd(window.number);
+        if GetForegroundWindow() == handle && !IsIconic(handle).as_bool() {
+            return true;
+        }
         if IsIconic(handle).as_bool() {
             let _ = ShowWindow(handle, SW_RESTORE);
         }
-        SetForegroundWindow(handle).as_bool()
+        let ok = SetForegroundWindow(handle).as_bool();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(180);
+        while std::time::Instant::now() < deadline {
+            if GetForegroundWindow() == handle {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(15));
+        }
+        ok || GetForegroundWindow() == handle
     }
 }
 

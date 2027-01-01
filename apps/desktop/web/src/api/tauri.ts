@@ -155,12 +155,19 @@ export const tauriBackend: Backend = {
     return new Blob([toBytes(await invoke<ArrayBuffer>('asset_png', { sha }))], { type: 'image/png' });
   },
 
-  async runStart(ir, surface, repeat, onMessage) {
+  async runStart(ir, surface, repeat, onMessage, options) {
     const channel = new Channel<RunMessage>();
     channel.onmessage = onMessage;
-    return invoke<string>('run_start', { ir, surface, repeat, onMessage: channel });
+    return invoke<string>('run_start', {
+      ir,
+      surface,
+      repeat,
+      surfaceLabel: options?.surfaceLabel ?? null,
+      hideOnRun: options?.hideOnRun ?? null,
+      onMessage: channel,
+    });
   },
-  runStop: () => invoke<void>('run_stop'),
+  runStop: (runId) => invoke<void>('run_stop', { runId: runId ?? null }),
   probe: (ir, surface) => invoke<ProbeRow[]>('probe', { ir, surface }),
   listRuns: () => invoke<RunSummary[]>('list_runs'),
   getRun: (id) => invoke<RunDetail>('get_run', { id }),
