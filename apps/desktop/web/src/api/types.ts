@@ -103,6 +103,7 @@ export type RunMessage =
 export interface RunStartOptions {
   surfaceLabel?: string;
   hideOnRun?: boolean;
+  sendWebhook?: boolean;
 }
 
 export interface RunSummary extends Partial<RunResult> {

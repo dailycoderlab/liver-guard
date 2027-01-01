@@ -479,7 +479,40 @@ impl<'a> Interpreter<'a> {
         let frame = self.frame(false)?;
         let hit = self.engine.resolve(target, name, &frame, (0.0, 0.0))?;
         let Some(hit) = hit else {
-            self.reject = Some(format!("target \"{name}\" not matched"));
+            if let Some(diag) = self.engine.last_diagnostic().cloned() {
+                let best = diag
+                    .best_score
+                    .map(|s| format!("{s:.3}"))
+                    .unwrap_or_else(|| "none".to_string());
+                let scale = diag
+                    .best_scale
+                    .map(|s| format!("{s:.2}"))
+                    .unwrap_or_else(|| "none".to_string());
+                self.reject = Some(format!(
+                    "target \"{name}\" not matched (reason={}, best={best}, scale={scale}, fullframe={})",
+                    diag.reason, diag.used_fullframe
+                ));
+                if warn {
+                    self.reporter.log(
+                        "warn",
+                        "match_missed",
+                        json!({
+                            "stepId": node_id,
+                            "target": name,
+                            "reason": diag.reason,
+                            "bestScore": diag.best_score.map(round3),
+                            "bestScale": diag.best_scale.map(round3),
+                            "usedFullframe": diag.used_fullframe,
+                            "canonicalWidth": diag.canonical_width,
+                            "frameSize": [diag.frame_size.0, diag.frame_size.1],
+                            "templateSize": [diag.template_size.0, diag.template_size.1],
+                            "strategy": diag.strategy,
+                        }),
+                    );
+                }
+            } else {
+                self.reject = Some(format!("target \"{name}\" not matched"));
+            }
             return Ok(None);
         };
 
@@ -493,6 +526,7 @@ impl<'a> Interpreter<'a> {
         };
 
         if enforce_threshold && hit.score < threshold {
+            let diag = self.engine.last_diagnostic().cloned();
             self.reject = Some(format!(
                 "target \"{name}\" matched at {:.3}, below threshold {:.2}",
                 hit.score, threshold
@@ -505,6 +539,9 @@ impl<'a> Interpreter<'a> {
                 json!({
                     "stepId": node_id, "target": name, "score": round3(hit.score), "threshold": round3(threshold),
                     "x": round1(hit.point.0), "y": round1(hit.point.1),
+                    "strategy": hit.strategy,
+                    "scale": diag.as_ref().and_then(|d| d.best_scale).map(round3),
+                    "usedFullframe": diag.as_ref().map(|d| d.used_fullframe).unwrap_or(false),
                 }),
             );
             return Ok(None);

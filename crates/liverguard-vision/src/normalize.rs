@@ -12,7 +12,22 @@ use opencv::imgproc;
 
 use crate::util::{interpolation_for, Result, VisionError};
 
+/// Historical 480-wide canonical width kept for golden fixture parity.
 pub const CANONICAL_WIDTH: f64 = 480.0;
+
+/// Default canonical width for runtime matching. Doubling from 480 to 960
+/// preserves small UI icons and text across high-DPI macOS recordings and
+/// lower-resolution Windows / emulator playback, while never upscaling frames
+/// whose native pixel width is already smaller.
+pub const DEFAULT_CANONICAL_WIDTH: f64 = 960.0;
+
+/// Pick the effective canonical width for a live frame without upscaling it.
+pub fn effective_canonical_width(frame_pixel_width: i32, target_width: f64) -> f64 {
+    if frame_pixel_width <= 0 {
+        return target_width;
+    }
+    target_width.min(frame_pixel_width as f64).max(1.0)
+}
 
 /// A frame resized into canonical logical space.
 pub struct Normalized {
@@ -107,5 +122,12 @@ mod tests {
     fn falls_back_to_the_runtime_width() {
         assert_eq!(template_factor(0.0, 2.0, 600.0, 480.0), 480.0 / 1200.0);
         assert_eq!(template_factor(0.0, 1.0, 0.0, 480.0), 1.0);
+    }
+
+    #[test]
+    fn effective_width_caps_without_upscaling() {
+        assert_eq!(effective_canonical_width(2880, DEFAULT_CANONICAL_WIDTH), 960.0);
+        assert_eq!(effective_canonical_width(800, DEFAULT_CANONICAL_WIDTH), 800.0);
+        assert_eq!(effective_canonical_width(1280, CANONICAL_WIDTH), 480.0);
     }
 }

@@ -143,7 +143,7 @@ fn engine(manifest: &Manifest) -> MatcherEngine {
         let bytes = fs::read(golden_dir().join(file)).unwrap();
         store.put_bytes(sha, &bytes).unwrap();
     }
-    MatcherEngine::without_reuse(store)
+    MatcherEngine::legacy_reference(store)
 }
 
 fn assert_close(label: &str, actual: f64, expected: f64, tolerance: f64) {
