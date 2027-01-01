@@ -142,6 +142,11 @@ export function TopBar() {
         )}
       </div>
 
+      <Button variant="ghost" onClick={() => openSettings('background')} title="设置（后台运行、外观、Webhook 告警、在线服务）">
+        <Settings size={15} />
+        设置
+      </Button>
+
       <Button variant="ghost" onClick={openWebHub} title="在系统浏览器中打开在线脚本广场，支持一键导入回桌面端">
         <Globe size={14} /> 广场 <ExternalLink size={11} className="opacity-65" />
       </Button>
@@ -157,16 +162,6 @@ export function TopBar() {
           <Button variant="ghost" disabled={!open || running} onClick={layout} title="整理布局">
             <LayoutGrid size={15} /> 整理
           </Button>
-        </>
-      )}
-
-      <Button variant="ghost" onClick={() => openSettings('background')} title="设置（后台运行、外观、Webhook 告警、在线服务）">
-        <Settings size={15} />
-        设置
-      </Button>
-
-      {mode === 'edit' && (
-        <>
           <div className="mx-1 h-5 w-px bg-line" />
           <SurfacePicker />
           <Button variant="ghost" disabled={!open} onClick={validateNow} title="校验脚本">
