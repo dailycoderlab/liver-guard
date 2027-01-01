@@ -80,6 +80,16 @@ cd ..
 
 仅调试界面时，可在 `apps/desktop/web` 下运行 `pnpm dev` 使用内置模拟后端在浏览器预览（不会真实截图或点击）。macOS / Linux 也支持根目录 `Makefile` 快捷命令：`make dev-web`、`make dev-desktop`、`make check`、`make fmt`。
 
+### 自动化测试页
+
+项目内置了一个零依赖的单页自动化测试页（`apps/desktop/web/public/playground.html`），包含三步循环流程（点击 / 等待切换 / 领取）、长按、输入回车与滑动轨道，方便安全验证单窗口与多窗口并发自动化：
+
+- **开发模式下通过本地服务打开**（启动 `tauri dev` 或 `pnpm dev` 后）：
+  - `http://127.0.0.1:1420/playground.html?name=窗口1`
+  - 测试多窗口并发时，可再开独立浏览器窗口访问 `http://127.0.0.1:1420/playground.html?name=窗口2`（`name` 参数会同步更新窗口标题，也可在页面左上角直接修改）。
+- **直接打开本地文件**（无需启动开发服务）：
+  - `open apps/desktop/web/public/playground.html`（macOS）或用浏览器直接打开该 HTML 文件。
+
 ### 命令行使用
 
 ```sh
