@@ -1067,6 +1067,7 @@ pub async fn run_start(
     repeat: u32,
     surface_label: Option<String>,
     hide_on_run: Option<bool>,
+    send_webhook: Option<bool>,
     on_message: Channel<Value>,
 ) -> CmdResult<String> {
     state.stop_live();
@@ -1114,6 +1115,7 @@ pub async fn run_start(
         .map(|s| s.app)
         .unwrap_or_default();
     let should_hide = hide_on_run.unwrap_or(app_config.hide_on_run);
+    let allow_webhook = send_webhook.unwrap_or(true);
     if should_hide {
         tray::hide_main_window(&app);
     }
@@ -1150,6 +1152,7 @@ pub async fn run_start(
                 &label_for_thread,
                 round,
                 total_rounds,
+                allow_webhook,
                 &id,
                 stop,
                 &on_message,
@@ -1196,6 +1199,7 @@ fn execute(
     surface_label: &str,
     current_round: Arc<AtomicU32>,
     repeat: u32,
+    allow_webhook: bool,
     run_id: &str,
     stop: Arc<AtomicBool>,
     channel: &Channel<Value>,
@@ -1233,16 +1237,20 @@ fn execute(
     });
 
     // A settings file that cannot be read must not silently turn alerts off.
-    let alert = match store.load_settings() {
-        Ok(settings) => Some(settings.notify).filter(|n| n.is_enabled()),
-        Err(error) => {
-            sink(&RunEvent::Log {
-                level: "warn".into(),
-                event: "alert_unavailable".into(),
-                payload: json!({ "message": format!("读取通知设置失败，本次运行不会发送失败通知：{error}") }),
-            });
-            None
+    let alert = if allow_webhook {
+        match store.load_settings() {
+            Ok(settings) => Some(settings.notify).filter(|n| n.is_enabled()),
+            Err(error) => {
+                sink(&RunEvent::Log {
+                    level: "warn".into(),
+                    event: "alert_unavailable".into(),
+                    payload: json!({ "message": format!("读取通知设置失败，本次运行不会发送失败通知：{error}") }),
+                });
+                None
+            }
         }
+    } else {
+        None
     };
 
     let failed = |message: String| {

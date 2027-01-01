@@ -164,6 +164,7 @@ export const tauriBackend: Backend = {
       repeat,
       surfaceLabel: options?.surfaceLabel ?? null,
       hideOnRun: options?.hideOnRun ?? null,
+      sendWebhook: options?.sendWebhook ?? null,
       onMessage: channel,
     });
   },

@@ -17,6 +17,6 @@ pub mod util;
 pub mod verify;
 
 pub use assets::AssetStore;
-pub use engine::{Hit, MatcherEngine, Resolver};
+pub use engine::{Hit, MatchDiagnostic, MatcherEngine, Resolver};
 pub use frame::Frame;
 pub use util::{Result, VisionError};

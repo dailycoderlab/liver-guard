@@ -193,6 +193,7 @@ export interface LaunchTaskSpec {
   surfaceLabel: string;
   repeat: number;
   hideOnRun?: boolean;
+  sendWebhook?: boolean;
 }
 
 async function startSingleTask(spec: LaunchTaskSpec): Promise<boolean> {
@@ -213,7 +214,11 @@ async function startSingleTask(spec: LaunchTaskSpec): Promise<boolean> {
       spec.surface,
       rounds,
       (message) => useRuns.getState().applyMessage(currentId, message),
-      { surfaceLabel: spec.surfaceLabel, hideOnRun: spec.hideOnRun },
+      {
+        surfaceLabel: spec.surfaceLabel,
+        hideOnRun: spec.hideOnRun,
+        sendWebhook: spec.sendWebhook,
+      },
     ),
   );
   if (!realId) {
@@ -244,6 +249,7 @@ export async function runScript(repeat = 1) {
     surfaceLabel,
     repeat,
     hideOnRun: false,
+    sendWebhook: false,
   });
 }
 

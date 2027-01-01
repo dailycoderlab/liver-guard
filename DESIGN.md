@@ -59,9 +59,14 @@ crates/liverguard-cli    ── 与桌面应用共用同一套核心的命令行
 
 ## 匹配
 
-模板匹配的流程是：把当前画面和模板都归一化到同一个规范宽度（480 逻辑单位），在目标的搜索范围内做模板匹配（`tpl`，失败再用多尺度 `mstpl`，可选 `sift`），再做 RGB 颜色校验，最后按 `multi` 规则选一个结果。低于目标 `threshold` 的结果按未找到处理，`tap` / `longPress` / `swipe` 以 `not_found` 中止且不注入输入；`waitGone` 与条件判断不受阈值拦截——低分说明画面在变化，判成“已消失”会得出错误结论。
+模板匹配的默认流程（`MatcherEngine::new` / `without_reuse`）针对跨分辨率、跨平台（macOS Retina → Windows 低分屏）与手游模拟器窗口差异做了增强：
 
-已知特性：因为先归一化到 480 宽，在很高分辨率的画面上，哪怕模板就是从同一帧里裁出来的，得分也可能只有 0.8 左右（在 5000 像素宽的窗口截图上实测 0.787，位置正确）。这是沿用旧实现的算法，在这个样例上 Rust 与旧 Python 的结果完全一致；若要提高区分度，需要调整规范宽度，这会改变所有已存脚本的匹配行为，因此没有改。
+- **自适应规范宽度**：把当前画面和模板归一化到 `min(当前帧像素宽, 960)` 逻辑单位（`DEFAULT_CANONICAL_WIDTH = 960.0`），既避免把低分屏放大，又保留高分屏小图标与文字细节。历史 480 宽参考实现通过 `MatcherEngine::legacy_reference` 保留，供 `tests/golden.rs` 对拍冻结夹具使用。
+- **灰度主匹配 + RGB 复核**：默认在灰度空间执行 `TM_CCOEFF_NORMED`（提速并抗 macOS Display P3 / Windows sRGB 跨平台色偏），第二阶段继续在原始 BGR 上做 RGB 颜色相似度校验（`verify.rs`），保留对灰化/禁用按钮的区分力。
+- **策略不早退与稳健多尺度**：`tpl` 仅在命中得分达到目标 `threshold` 时提前结束，否则继续执行 `mstpl`（扩展默认尺度覆盖至 `0.5..=1.8`，粗搜保护小模板不被压碎，精搜对 Top-3 粗搜峰复核）及可选 `sift`，择优返回最高分；高置信度命中的尺度会被记为会话级 `learned_scale`，后续目标优先在 `learned_scale` 处单尺度试探。
+- **ROI 全图兜底**：在目标 `roi` 内未达到 `threshold` 时自动回退到全画面 `[0, 0, 1, 1]` 搜索一次（附加 `roi_fallback_fullframe` 告警），应对模拟器侧边栏/标题栏或宽高比差异导致的脱框。
+- **阈值与诊断日志**：低于目标 `threshold` 的结果按未找到处理，`tap` / `longPress` / `swipe` 以 `not_found` 中止且不注入输入；`waitGone` 与条件判断不受阈值拦截。未命中或低于阈值时，引擎输出 `MatchDiagnostic`（实际最高分、最佳尺度、是否全图兜底、规范宽度与尺寸），写入运行日志的 `match_missed` / `match_rejected` 事件。
+- **验证状况**：`tests/golden.rs` 对拍夹具与新增的 `tests/cross_resolution.rs`（覆盖 2880×1800 2x → 1280×800 1x 色偏、侧边栏脱框全图兜底、0.78x 缩放与会话尺度学习、未命中诊断）均已通过；尚未在真实跨机（macOS 录制 → Windows 手游模拟器）环境下实机回归。
 
 ## 桌面外壳
 
