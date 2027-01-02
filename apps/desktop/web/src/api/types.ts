@@ -183,8 +183,7 @@ export interface CreateShareInput {
   description: string;
   tags: string[];
   osHint?: string;
-  resolutionHint?: string;
-  expireDays: number | null;
+  expireDays: number;
 }
 
 export interface ShareReceipt {
@@ -221,7 +220,6 @@ export interface SharePreview {
   targetCount: number;
   assetCount: number;
   osHint: string;
-  resolutionHint: string;
   downloadCount: number;
   createdAt: string;
   expiresAt: string | null;
@@ -248,7 +246,6 @@ export interface HubScriptSummary {
   irVersion: number;
   nodeCount: number;
   targetCount: number;
-  resolutionHint: string;
   downloadCount: number;
   createdAt: string;
   updatedAt: string;
@@ -274,7 +271,6 @@ export interface PublishHubInput {
   title: string;
   description: string;
   tags: string[];
-  resolutionHint: string;
   changelog: string;
 }
 

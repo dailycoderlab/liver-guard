@@ -30,7 +30,7 @@ export function TargetsPanel() {
   return (
     <div className="flex h-full flex-col">
       <div className="flex flex-col gap-1.5 p-3">
-        <Button className="w-full" onClick={() => useUi.getState().set({ rightTab: 'live' })}>
+        <Button className="w-full" onClick={() => useUi.getState().set({ liveDialogOpen: true })}>
           <Crosshair size={14} /> 从画面截取新目标
         </Button>
         <Button className="w-full" onClick={() => void uploadImage()}>

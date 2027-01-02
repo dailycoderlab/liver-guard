@@ -5,7 +5,7 @@ import { confirmDialog, DialogHost } from '@/components/Dialogs';
 import { ImagePreviewHost } from '@/components/ImagePreview';
 import { ImportShareDialog } from '@/components/ImportShareDialog';
 import { Inspector } from '@/components/Inspector';
-import { LivePanel } from '@/components/LivePanel';
+import { LiveCaptureDialog } from '@/components/LivePanel';
 import { LogPanel } from '@/components/LogPanel';
 import { RunWorkspace } from '@/components/RunWorkspace';
 import { Palette } from '@/components/Palette';
@@ -22,16 +22,12 @@ import { openScript, refreshScripts, resolveUnsaved } from '@/store/actions';
 import { useEditor } from '@/store/editor';
 import { useHub } from '@/store/hub';
 import { activeRunsCount, useRuns } from '@/store/runs';
-import { useUi, type LeftTab, type RightTab } from '@/store/ui';
+import { useUi, type LeftTab } from '@/store/ui';
 
 const LEFT_TABS: [LeftTab, string][] = [
   ['scripts', '脚本'],
   ['nodes', '节点'],
   ['targets', '目标'],
-];
-const RIGHT_TABS: [RightTab, string][] = [
-  ['inspector', '属性'],
-  ['live', '画面'],
 ];
 
 function Tabs<T extends string>({ tabs, value, onChange }: { tabs: [T, string][]; value: T; onChange: (v: T) => void }) {
@@ -147,7 +143,6 @@ function useDeepLink() {
 
 export function App() {
   const leftTab = useUi((s) => s.leftTab);
-  const rightTab = useUi((s) => s.rightTab);
   const bottomOpen = useUi((s) => s.bottomOpen);
   const leftWidth = useUi((s) => s.leftWidth);
   const rightWidth = useUi((s) => s.rightWidth);
@@ -210,13 +205,10 @@ export function App() {
 
           <aside style={{ width: rightWidth, maxWidth: `calc(100vw - ${leftWidth + MIN_CENTER_WIDTH}px)` }} className="relative flex shrink-0 flex-col border-l border-line bg-panel">
             <Splitter edge="left" size="rightWidth" />
-            <Tabs tabs={RIGHT_TABS} value={rightTab} onChange={(v) => set({ rightTab: v })} />
-            <div className="min-h-0 flex-1">
-              <div className={cn('h-full', rightTab !== 'inspector' && 'hidden')}>{scriptId ? <Inspector /> : <Empty>先打开一个脚本</Empty>}</div>
-              <div className={cn('h-full', rightTab !== 'live' && 'hidden')}>
-                <LivePanel active={rightTab === 'live'} />
-              </div>
+            <div className="flex h-9 shrink-0 items-center border-b border-line px-3 text-xs font-medium text-ink">
+              属性
             </div>
+            <div className="min-h-0 flex-1">{scriptId ? <Inspector /> : <Empty>先打开一个脚本</Empty>}</div>
           </aside>
           </div>
         )}
@@ -227,6 +219,7 @@ export function App() {
       <DialogHost />
       <ImagePreviewHost />
       <UpdateDialog />
+      <LiveCaptureDialog />
       <ImportShareDialog
         open={importShareDialog.open}
         initialInput={importShareDialog.initialInput}

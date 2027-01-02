@@ -1,7 +1,8 @@
-import { CheckSquare, Copy, Info, Monitor, Pencil, Square, Trash2 } from 'lucide-react';
+import { Copy, Info, Monitor, Pencil, Square, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { Surface } from '@/api';
 import { cn } from '@/lib/cn';
+import { MIN_CENTER_HEIGHT } from '@/lib/layout';
 import { openScript, refreshScripts, refreshWindows, stopRun } from '@/store/actions';
 import { useEditor } from '@/store/editor';
 import {
@@ -15,6 +16,7 @@ import {
 } from '@/store/runs';
 import { useUi } from '@/store/ui';
 import { formatLogsText, LogStream } from './LogPanel';
+import { Splitter } from './Splitter';
 import { Button, Empty, NumberInput, Select } from './ui';
 
 function phaseBadge(run: RunItem): { text: string; tone: string } {
@@ -46,20 +48,17 @@ export function RunWorkspace() {
   const defaultRepeat = useUi((s) => s.repeatCount);
   const notify = useUi((s) => s.notify);
   const setUi = useUi((s) => s.set);
+  const bottomHeight = useUi((s) => s.bottomHeight);
 
   const currentScriptId = useEditor((s) => s.scriptId);
   const runs = useRuns((s) => s.runs);
   const order = useRuns((s) => s.order);
   const drafts = useRuns((s) => s.drafts);
   const setDraft = useRuns((s) => s.setDraft);
-  const setDrafts = useRuns((s) => s.setDrafts);
   const clearLogs = useRuns((s) => s.clearLogs);
 
   const anyRunning = activeRunsCount(runs) > 0;
   const fallbackScriptId = currentScriptId ?? scripts[0]?.id ?? '';
-  const [batchScriptId, setBatchScriptId] = useState(fallbackScriptId);
-  const [batchRepeat, setBatchRepeat] = useState(Math.max(1, defaultRepeat || 5));
-  const [batchOwner, setBatchOwner] = useState('__all__');
   const [selectedSurfaceKey, setSelectedSurfaceKey] = useState<string | null>(null);
   const [logOpen, setLogOpen] = useState(true);
 
@@ -74,12 +73,6 @@ export function RunWorkspace() {
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
   }, []);
-
-  useEffect(() => {
-    if (!batchScriptId && fallbackScriptId) {
-      setBatchScriptId(fallbackScriptId);
-    }
-  }, [batchScriptId, fallbackScriptId]);
 
   const sortedWindows = useMemo(
     () => [...windows].sort((a, b) => a.owner.localeCompare(b.owner) || a.label.localeCompare(b.label)),
@@ -109,44 +102,12 @@ export function RunWorkspace() {
     return windowRows;
   }, [sortedWindows]);
 
-  const owners = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const w of sortedWindows) {
-      map.set(w.owner, (map.get(w.owner) ?? 0) + 1);
-    }
-    return [...map.entries()];
-  }, [sortedWindows]);
-
   const draftFor = (key: string): MultiRunDraft =>
     drafts[key] ?? {
       selected: false,
-      scriptId: batchScriptId || fallbackScriptId,
-      repeat: Math.max(1, batchRepeat || defaultRepeat || 5),
+      scriptId: fallbackScriptId,
+      repeat: Math.max(1, defaultRepeat || 5),
     };
-
-  const applyBatch = () => {
-    if (anyRunning) return;
-    const next = { ...drafts };
-    for (const w of sortedWindows) {
-      if (batchOwner !== '__all__' && w.owner !== batchOwner) continue;
-      const key = surfaceKeyOf({ kind: 'window', number: w.number });
-      next[key] = {
-        selected: true,
-        scriptId: batchScriptId || next[key]?.scriptId || fallbackScriptId,
-        repeat: Math.max(1, Math.round(batchRepeat) || 1),
-      };
-    }
-    setDrafts(next);
-  };
-
-  const clearSelection = () => {
-    if (anyRunning) return;
-    const next = { ...drafts };
-    for (const key of Object.keys(next)) {
-      next[key] = { ...next[key], selected: false };
-    }
-    setDrafts(next);
-  };
 
   const editScript = async (scriptId: string) => {
     if (anyRunning || !scriptId) return;
@@ -184,61 +145,9 @@ export function RunWorkspace() {
       <div className="flex shrink-0 items-center gap-2 border-b border-line/70 bg-panel/60 px-4 py-2 text-xs text-mute">
         <Info size={14} className="shrink-0 text-accent" />
         <span>
-          勾选 1 个或多个窗口即可运行：多窗口<strong className="font-medium text-ink">并行截图识别</strong>、排队使用鼠标；支持窗口重叠遮挡，但
+          勾选 1 个或多个窗口即可运行：多窗口<strong className="font-medium text-ink">并行截图识别</strong>、排队使用键鼠；支持窗口重叠遮挡，但
           <strong className="font-medium text-ink">请勿最小化目标窗口</strong>，平铺排列可减少切窗闪烁。
         </span>
-      </div>
-
-      {/* Quick batch bar */}
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line bg-panel px-4 py-2.5 text-xs">
-        <span className="font-medium text-mute">批量设置</span>
-        <Select
-          className="h-7 w-48 text-xs"
-          value={batchScriptId}
-          disabled={anyRunning || scripts.length === 0}
-          onChange={(e) => setBatchScriptId(e.target.value)}
-        >
-          {scripts.length === 0 && <option value="">暂无脚本</option>}
-          {scripts.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
-          ))}
-        </Select>
-        <span className="text-mute">轮数</span>
-        <NumberInput
-          className="h-7 w-16 text-xs"
-          min={1}
-          max={99999}
-          disabled={anyRunning}
-          value={batchRepeat}
-          onChange={(v) => setBatchRepeat(Math.max(1, Math.round(v)))}
-        />
-        <span className="text-mute">应用</span>
-        <Select
-          className="h-7 w-44 text-xs"
-          value={batchOwner}
-          disabled={anyRunning}
-          onChange={(e) => setBatchOwner(e.target.value)}
-        >
-          <option value="__all__">全部应用 ({sortedWindows.length})</option>
-          {owners.map(([owner, count]) => (
-            <option key={owner} value={owner}>
-              {owner} ({count})
-            </option>
-          ))}
-        </Select>
-        <Button
-          variant="default"
-          small
-          disabled={anyRunning || scripts.length === 0 || sortedWindows.length === 0}
-          onClick={applyBatch}
-        >
-          <CheckSquare size={13} /> 一键应用
-        </Button>
-        <Button variant="ghost" small disabled={anyRunning} className="text-mute" onClick={clearSelection}>
-          清空勾选
-        </Button>
       </div>
 
       {/* Main pairing & live status table */}
@@ -377,7 +286,11 @@ export function RunWorkspace() {
 
       {/* Bottom dedicated live log pane */}
       {logOpen ? (
-        <div className="flex h-56 shrink-0 flex-col border-t border-line bg-panel">
+        <div
+          style={{ height: bottomHeight, maxHeight: `calc(100vh - ${MIN_CENTER_HEIGHT + 40}px)` }}
+          className="relative flex shrink-0 flex-col border-t border-line bg-panel"
+        >
+          <Splitter edge="top" size="bottomHeight" />
           <div className="flex h-8 shrink-0 items-center gap-2 border-b border-line px-3 text-xs">
             <span className="font-medium text-ink">实时日志</span>
             {activeLogRun ? (

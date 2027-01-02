@@ -162,7 +162,7 @@ export async function uploadImage() {
   const file = await pickImageFile();
   if (!file) return;
   const packet = await guarded(() => backend.loadImage(file));
-  if (packet) useUi.getState().set({ pendingFrame: packet, rightTab: 'live' });
+  if (packet) useUi.getState().set({ pendingFrame: packet, liveDialogOpen: true });
 }
 
 /** Validate the open script; true when it has no errors. */

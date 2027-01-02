@@ -1,4 +1,5 @@
-import { Camera, Crosshair, ImageUp, Pause, Play, Scissors } from 'lucide-react';
+import * as Dialog from '@radix-ui/react-dialog';
+import { Camera, Crosshair, ImageUp, Pause, Play, Scissors, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { backend, type FramePacket, type Rect } from '@/api';
 import { clamp, HANDLES, type Handle, normalize, resizeRect } from '@/lib/selection';
@@ -6,7 +7,7 @@ import { surfaceLabel, surfaceValue } from '@/lib/surface';
 import { guarded, requireSurface, uploadImage } from '@/store/actions';
 import { useEditor } from '@/store/editor';
 import { useUi } from '@/store/ui';
-import { Button, Empty, Input } from './ui';
+import { Button, Input } from './ui';
 
 type Mode = 'idle' | 'live' | 'frozen';
 
@@ -21,7 +22,9 @@ function assignToSelected(name: string) {
   else if (kind === 'waitFor') state.updateNode(node.id, { params: { ...params, any: [...((params.any as string[]) ?? []), name] } });
 }
 
-export function LivePanel({ active }: { active: boolean }) {
+export function LiveCaptureDialog() {
+  const open = useUi((s) => s.liveDialogOpen);
+  const setUi = useUi((s) => s.set);
   const surface = useEditor((s) => s.surface);
   const scriptId = useEditor((s) => s.scriptId);
   const windows = useUi((s) => s.windows);
@@ -39,10 +42,13 @@ export function LivePanel({ active }: { active: boolean }) {
   const [error, setError] = useState<string | null>(null);
   /** Where the frozen frame came from: a capture of the surface, or an uploaded file. */
   const [source, setSource] = useState<'screen' | 'image'>('screen');
+  const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+  const [viewportEl, setViewportEl] = useState<HTMLDivElement | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const stopRef = useRef<null | (() => Promise<void>)>(null);
+  const lastFrozenPacketRef = useRef<FramePacket | null>(null);
   const decoding = useRef(false);
   const drag = useRef<{ start: { x: number; y: number }; moved: boolean } | null>(null);
   const lastClick = useRef<{ x: number; y: number } | null>(null);
@@ -80,6 +86,7 @@ export function LivePanel({ active }: { active: boolean }) {
     setError(null);
     setRect(null);
     setCandidates([]);
+    lastFrozenPacketRef.current = null;
     const stop = await guarded(() => backend.liveStart(target, (p) => void draw(p), (m) => setError(m)));
     if (stop) {
       stopRef.current = stop;
@@ -91,15 +98,43 @@ export function LivePanel({ active }: { active: boolean }) {
     const packet = await guarded(() => backend.snapshot());
     await stopLive();
     if (!packet) return;
+    lastFrozenPacketRef.current = packet;
     decoding.current = false;
     await draw(packet);
     setSource('screen');
     setMode('frozen');
   }, [draw, stopLive]);
 
+  // Measure the available stage viewport so the canvas always fits cleanly inside the modal.
+  useEffect(() => {
+    if (!open || !viewportEl) return;
+    const update = () => {
+      const style = getComputedStyle(viewportEl);
+      const padX = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+      const padY = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+      setViewportSize({
+        w: Math.max(0, viewportEl.clientWidth - padX),
+        h: Math.max(0, viewportEl.clientHeight - padY),
+      });
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(viewportEl);
+    return () => ro.disconnect();
+  }, [open, viewportEl]);
+
+  // Redraw the retained frozen screenshot when reopening the dialog (Dialog.Content remounts the canvas).
+  useEffect(() => {
+    if (!open || !viewportEl || mode !== 'frozen' || pendingFrame) return;
+    const packet = lastFrozenPacketRef.current;
+    if (!packet) return;
+    decoding.current = false;
+    void draw(packet);
+  }, [open, viewportEl, mode, pendingFrame, draw]);
+
   // An uploaded screenshot replaces whatever is showing and is boxed like a frozen capture.
   useEffect(() => {
-    if (!pendingFrame) return;
+    if (!open || !viewportEl || !pendingFrame) return;
     useUi.getState().set({ pendingFrame: null });
     void (async () => {
       await stopLive();
@@ -107,21 +142,22 @@ export function LivePanel({ active }: { active: boolean }) {
       setRect(null);
       setCandidates([]);
       lastClick.current = null;
+      lastFrozenPacketRef.current = pendingFrame;
       decoding.current = false;
       await draw(pendingFrame);
       setSource('image');
       setMode('frozen');
     })();
-  }, [pendingFrame, draw, stopLive]);
+  }, [open, viewportEl, pendingFrame, draw, stopLive]);
 
-  // The preview only runs while this tab is showing.
+  // The preview only runs while this dialog is open.
   useEffect(() => {
-    if (!active && mode === 'live') {
+    if (!open && mode === 'live') {
       void stopLive().then(() => setMode('idle'));
     }
-  }, [active, mode, stopLive]);
+  }, [open, mode, stopLive]);
   useEffect(() => () => void stopLive(), [stopLive]);
-  // Picking another surface in the top bar ends a preview of the old one.
+  // Picking another surface ends a preview of the old one.
   const surfaceKey = surfaceValue(surface);
   useEffect(() => {
     if (modeRef.current === 'live') void stopLive().then(() => setMode('idle'));
@@ -213,93 +249,140 @@ export function LivePanel({ active }: { active: boolean }) {
     setRect(null);
   };
 
-  if (!scriptId) return <Empty>先打开一个脚本</Empty>;
-
   const shown = rect && frame ? { left: `${(rect.x / frame.w) * 100}%`, top: `${(rect.y / frame.h) * 100}%`, width: `${(rect.w / frame.w) * 100}%`, height: `${(rect.h / frame.h) * 100}%` } : null;
 
+  const aspect = frame ? frame.w / frame.h : 16 / 10;
+  let stageW = viewportSize.w;
+  let stageH = stageW / aspect;
+  if (stageH > viewportSize.h) {
+    stageH = viewportSize.h;
+    stageW = stageH * aspect;
+  }
+  const stageStyle =
+    viewportSize.w > 0 && viewportSize.h > 0
+      ? { width: Math.max(1, Math.floor(stageW)), height: Math.max(1, Math.floor(stageH)) }
+      : { aspectRatio: `${aspect}`, width: '100%' };
+
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex flex-col gap-2 border-b border-line p-3">
-        <div className="text-xs text-mute" title="在顶部栏的「画面」里选择">
-          画面：<span className={surface ? 'text-ink' : 'text-warn'}>{surface ? surfaceLabel(surface, windows) : '未选择，请先在顶部栏选择'}</span>
-        </div>
-        <div className="flex gap-1.5">
-          {mode === 'idle' && (
-            <Button variant="primary" className="flex-1" onClick={startLive}>
-              <Play size={14} /> 开始预览
-            </Button>
-          )}
-          {mode === 'live' && (
-            <>
-              <Button variant="primary" className="flex-1" onClick={freeze}>
-                <Camera size={14} /> 截取画面
-              </Button>
-              <Button onClick={() => void stopLive().then(() => setMode('idle'))}>
-                <Pause size={14} /> 停止
-              </Button>
-            </>
-          )}
-          {mode === 'frozen' && (
-            <Button className="flex-1" onClick={startLive}>
-              <Play size={14} /> 继续预览
-            </Button>
-          )}
-        </div>
-        <Button disabled={mode === 'live'} title={mode === 'live' ? '先停止预览' : '用一张截图代替实时画面，在上面框选目标'} onClick={() => void uploadImage()}>
-          <ImageUp size={14} /> 上传图片标注
-        </Button>
-        {error && <div className="text-xs text-danger">{error}</div>}
-      </div>
-
-      <div className="min-h-0 flex-1 overflow-auto p-3">
-        <div
-          ref={stageRef}
-          className={`relative mx-auto w-full overflow-hidden rounded-md border border-line bg-black ${mode === 'frozen' ? 'cursor-crosshair' : ''}`}
-          style={{ aspectRatio: frame ? `${frame.w} / ${frame.h}` : '16 / 10' }}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
+    <Dialog.Root open={open && Boolean(scriptId)} onOpenChange={(next) => setUi({ liveDialogOpen: next })}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/55" />
+        <Dialog.Content
+          aria-describedby={undefined}
+          className="fixed top-1/2 left-1/2 z-50 flex h-[88vh] w-[90vw] max-w-[1320px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-2xl outline-none"
         >
-          <canvas ref={canvasRef} className="block h-full w-full" />
-          {shown && (
-            <div className="pointer-events-none absolute border-2 border-red-500 bg-red-500/15" style={shown}>
-              {mode === 'frozen' &&
-                HANDLES.map((h) => (
-                  <div
-                    key={h.id}
-                    className={`pointer-events-auto absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-sm border border-white bg-red-500 ${h.cursor}`}
-                    style={{ left: `${h.fx * 100}%`, top: `${h.fy * 100}%`, touchAction: 'none' }}
-                    onPointerDown={(e) => onHandleDown(e, h)}
-                    onPointerMove={onHandleMove}
-                    onPointerUp={onHandleUp}
-                    onPointerCancel={onHandleUp}
-                  />
-                ))}
-            </div>
-          )}
-          {mode === 'idle' && !frame && <div className="absolute inset-0 flex items-center justify-center text-mute">点击「开始预览」或上传图片</div>}
-        </div>
-        {mode === 'frozen' && source === 'image' && frame && (
-          <p className="mt-2 text-xs text-warn">
-            已载入上传的图片（{frame.w}×{frame.h}）。请上传整个屏幕或整个窗口的完整截图，不要先裁剪：匹配按画面宽度归一化，分辨率可以和运行时不同，但取景范围要一致。
-          </p>
-        )}
-        {mode === 'frozen' && <p className="mt-2 text-xs text-mute">拖动框选目标；单击让引擎自动圈出，再次单击在候选框之间切换；拖动框上的小方块可以微调范围。</p>}
-      </div>
+          {/* Header & controls */}
+          <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
+            <Dialog.Title className="mr-2 flex items-center gap-1.5 text-sm font-semibold text-ink">
+              <Camera size={15} className="text-accent" />
+              <span>画面预览与目标截取</span>
+            </Dialog.Title>
 
-      {mode === 'frozen' && (
-        <div className="flex flex-col gap-2 border-t border-line p-3">
-          <Input value={name} placeholder="目标名称" onChange={(e) => setName(e.target.value)} />
-          <div className="flex gap-1.5">
-            <Button variant="primary" className="flex-1" disabled={!rect} onClick={createTemplate}>
-              <Scissors size={14} /> 创建模板目标
+            <span className="max-w-72 truncate text-xs text-mute" title="可在顶部工具栏切换运行窗口">
+              窗口：<span className={surface ? 'text-ink' : 'text-warn'}>{surface ? surfaceLabel(surface, windows) : '未选择（请先在顶部栏选择）'}</span>
+            </span>
+
+            <div className="mx-1 h-5 w-px bg-line" />
+
+            {mode === 'idle' && (
+              <Button variant="primary" onClick={startLive}>
+                <Play size={14} /> 开始预览
+              </Button>
+            )}
+            {mode === 'live' && (
+              <>
+                <Button variant="primary" onClick={freeze}>
+                  <Camera size={14} /> 截取画面
+                </Button>
+                <Button onClick={() => void stopLive().then(() => setMode('idle'))}>
+                  <Pause size={14} /> 停止
+                </Button>
+              </>
+            )}
+            {mode === 'frozen' && (
+              <Button onClick={startLive}>
+                <Play size={14} /> 继续预览
+              </Button>
+            )}
+
+            <Button disabled={mode === 'live'} title={mode === 'live' ? '先停止预览' : '用一张截图代替实时画面，在上面框选目标'} onClick={() => void uploadImage()}>
+              <ImageUp size={14} /> 上传图片标注
             </Button>
-            <Button disabled={!rect} onClick={createPoint} title="不做图像匹配，按屏幕比例点击该位置">
-              <Crosshair size={14} /> 坐标点
-            </Button>
+
+            {error && <span className="truncate text-xs text-danger">{error}</span>}
+
+            <Dialog.Close className="ml-auto rounded p-1 text-mute hover:bg-raised hover:text-ink" title="关闭（Esc）">
+              <X size={16} />
+            </Dialog.Close>
           </div>
-        </div>
-      )}
-    </div>
+
+          {/* Large adaptive stage */}
+          <div ref={setViewportEl} className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-canvas/80 p-4">
+            <div
+              ref={stageRef}
+              className={`relative overflow-hidden rounded-md border border-line bg-black shadow-lg ${mode === 'frozen' ? 'cursor-crosshair' : ''}`}
+              style={stageStyle}
+              onPointerDown={onPointerDown}
+              onPointerMove={onPointerMove}
+              onPointerUp={onPointerUp}
+            >
+              <canvas ref={canvasRef} className="block h-full w-full" />
+              {shown && (
+                <div className="pointer-events-none absolute border-2 border-red-500 bg-red-500/15" style={shown}>
+                  {mode === 'frozen' &&
+                    HANDLES.map((h) => (
+                      <div
+                        key={h.id}
+                        className={`pointer-events-auto absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-sm border border-white bg-red-500 ${h.cursor}`}
+                        style={{ left: `${h.fx * 100}%`, top: `${h.fy * 100}%`, touchAction: 'none' }}
+                        onPointerDown={(e) => onHandleDown(e, h)}
+                        onPointerMove={onHandleMove}
+                        onPointerUp={onHandleUp}
+                        onPointerCancel={onHandleUp}
+                      />
+                    ))}
+                </div>
+              )}
+              {mode === 'idle' && !frame && (
+                <div className="absolute inset-0 flex items-center justify-center text-sm text-mute">
+                  选择目标窗口后点击「开始预览」，或点击「上传图片标注」
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Bottom annotation bar */}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line bg-panel px-4 py-2.5">
+            <div className="min-w-0 flex-1 text-xs">
+              {mode === 'frozen' && source === 'image' && frame ? (
+                <span className="text-warn">
+                  已载入图片（{frame.w}×{frame.h}）：请使用完整窗口截图，勿提前裁剪。拖动框选或单击自动识别，可连续创建多个目标。
+                </span>
+              ) : mode === 'frozen' ? (
+                <span className="text-mute">
+                  拖动框选目标；单击自动圈出候选框（同位置再点切换）；拖动红框角点可微调范围，支持在同一张截图中连续创建多个目标。
+                </span>
+              ) : mode === 'live' ? (
+                <span className="text-mute">实时画面预览中，点击顶部「截取画面」冻结当前帧开始框选目标。</span>
+              ) : (
+                <span className="text-mute">创建目标后会自动填入当前选中的节点（若其目标为空），标完关闭窗口即可回到画布。</span>
+              )}
+            </div>
+
+            {mode === 'frozen' && (
+              <div className="flex shrink-0 items-center gap-2">
+                <Input className="w-44" value={name} placeholder="目标名称" onChange={(e) => setName(e.target.value)} />
+                <Button variant="primary" disabled={!rect} onClick={createTemplate}>
+                  <Scissors size={14} /> 创建模板目标
+                </Button>
+                <Button disabled={!rect} onClick={createPoint} title="不做图像匹配，按屏幕比例点击该位置">
+                  <Crosshair size={14} /> 坐标点
+                </Button>
+              </div>
+            )}
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

@@ -1,6 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { Globe, Loader2, LogIn, ShieldAlert, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { backend } from '@/api';
 import type { HubScriptSummary, ScriptRecord } from '@/api/types';
 import { useAssetUrl } from '@/hooks/useAsset';
@@ -55,20 +55,20 @@ export function PublishHubDialog({
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [tagsText, setTagsText] = useState('');
-  const [resolutionHint, setResolutionHint] = useState('');
   const [changelog, setChangelog] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const modeInitializedRef = useRef(false);
 
   useEffect(() => {
     if (!scriptId) return;
+    modeInitializedRef.current = false;
     setRecord(null);
     setLoading(true);
     setTargetHubId('');
     setTitle(scriptName);
     setDescription('');
     setTagsText('');
-    setResolutionHint('');
     setChangelog('');
     setError(null);
 
@@ -110,14 +110,33 @@ export function PublishHubDialog({
     };
   }, [open, user]);
 
+  useEffect(() => {
+    if (!open || !record || myPublished.length === 0 || modeInitializedRef.current) return;
+    const preferred =
+      (record.origin?.source === 'hub' ? myPublished.find((i) => i.id === record.origin?.hubId) : undefined) ??
+      myPublished.find((i) => i.title.trim() === record.name.trim()) ??
+      myPublished[0];
+    if (!preferred) return;
+    modeInitializedRef.current = true;
+    setTargetHubId(preferred.id);
+    setTitle(preferred.title);
+    setDescription(preferred.description);
+    setTagsText(preferred.tags.join(' '));
+  }, [open, record, myPublished]);
+
   const handleSelectTarget = (nextId: string) => {
+    modeInitializedRef.current = true;
     setTargetHubId(nextId);
     const existing = myPublished.find((i) => i.id === nextId);
     if (existing) {
       setTitle(existing.title);
       setDescription(existing.description);
       setTagsText(existing.tags.join(' '));
-      setResolutionHint(existing.resolutionHint);
+    } else {
+      setTitle(record?.name ?? scriptName);
+      setDescription('');
+      setTagsText('');
+      setChangelog('');
     }
   };
 
@@ -152,7 +171,6 @@ export function PublishHubDialog({
         title: title.trim(),
         description: description.trim(),
         tags,
-        resolutionHint: resolutionHint.trim(),
         changelog: changelog.trim(),
       });
       useUi.getState().notify(
@@ -168,11 +186,11 @@ export function PublishHubDialog({
   };
 
   const modeOptions = [
-    { value: '', label: '作为新脚本发布到广场（v1）' },
     ...myPublished.map((item) => ({
       value: item.id,
       label: `更新已有脚本：${item.title}（v${item.version} → v${item.version + 1}）`,
     })),
+    { value: '', label: '作为新脚本发布到广场（v1）' },
   ];
 
   return (
@@ -252,14 +270,9 @@ export function PublishHubDialog({
                   />
                 </Field>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <Field label="标签" hint="空格或逗号分隔，最多 10 个">
-                    <Input value={tagsText} onChange={(e) => setTagsText(e.target.value)} placeholder="如：契灵 挂机 刷本" />
-                  </Field>
-                  <Field label="录制分辨率提示（可选）" hint="仅展示给他人参考">
-                    <Input value={resolutionHint} onChange={(e) => setResolutionHint(e.target.value)} placeholder="如：1920x1080@2x" maxLength={64} />
-                  </Field>
-                </div>
+                <Field label="标签" hint="空格或逗号分隔，最多 10 个">
+                  <Input value={tagsText} onChange={(e) => setTagsText(e.target.value)} placeholder="如：契灵 挂机 刷本" />
+                </Field>
 
                 {targetHubId && (
                   <Field label="本次更新说明（可选）" hint="其他订阅此脚本的用户在收到更新提示时会看到">
