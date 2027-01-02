@@ -88,7 +88,7 @@
 
 ### 4. 创建分享（需登录）
 - `POST /api/v1/shares`
-- 请求体：`{ title, description, tags, osHint, resolutionHint, expireDays, irVersion, nodeCount, targetCount, ir, assetHashes }`
+- 请求体：`{ title, description, tags, osHint, expireDays, irVersion, nodeCount, targetCount, ir, assetHashes }`
 - **201 Created**：
   ```json
   {

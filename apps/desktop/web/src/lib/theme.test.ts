@@ -10,7 +10,8 @@ function memoryStorage(initial: Record<string, string> = {}) {
 }
 
 describe('theme persistence', () => {
-  it('defaults to dark when nothing is saved', () => {
+  it('defaults to light when nothing is saved', () => {
+    expect(DEFAULT_THEME).toBe('light');
     expect(loadTheme(memoryStorage())).toBe(DEFAULT_THEME);
   });
 

@@ -117,7 +117,6 @@ function Problems() {
             if (p.node) {
               const state = useEditor.getState();
               useEditor.setState({ flow: { ...state.flow, nodes: state.flow.nodes.map((n) => ({ ...n, selected: n.id === p.node })) } });
-              useUi.getState().set({ rightTab: 'inspector' });
             }
           }}
         >

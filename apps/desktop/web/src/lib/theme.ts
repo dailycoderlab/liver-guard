@@ -1,6 +1,6 @@
 export type Theme = 'dark' | 'light';
 
-export const DEFAULT_THEME: Theme = 'dark';
+export const DEFAULT_THEME: Theme = 'light';
 
 const STORAGE_KEY = 'liverguard.theme.v1';
 

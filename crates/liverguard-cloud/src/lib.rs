@@ -71,10 +71,13 @@ pub struct CreateShareInput {
     pub tags: Vec<String>,
     #[serde(default)]
     pub os_hint: String,
-    #[serde(default)]
-    pub resolution_hint: String,
-    /// `None` or `Some(0)` means no expiration; otherwise `1..=365` days.
-    pub expire_days: Option<u32>,
+    /// Share expiration in days (`1..=30`, defaults to 7).
+    #[serde(default = "default_share_expire_days")]
+    pub expire_days: u32,
+}
+
+fn default_share_expire_days() -> u32 {
+    7
 }
 
 /// Receipt returned after publishing a share.
@@ -127,7 +130,6 @@ pub struct SharePreview {
     pub target_count: usize,
     pub asset_count: usize,
     pub os_hint: String,
-    pub resolution_hint: String,
     pub download_count: u64,
     pub created_at: String,
     pub expires_at: Option<String>,
@@ -171,8 +173,6 @@ pub struct HubScriptSummary {
     pub node_count: usize,
     #[serde(default)]
     pub target_count: usize,
-    #[serde(default)]
-    pub resolution_hint: String,
     #[serde(default)]
     pub download_count: u64,
     #[serde(default)]
@@ -222,8 +222,6 @@ pub struct HubScriptDetail {
     #[serde(default)]
     pub target_count: usize,
     #[serde(default)]
-    pub resolution_hint: String,
-    #[serde(default)]
     pub download_count: u64,
     #[serde(default)]
     pub created_at: String,
@@ -245,8 +243,6 @@ pub struct PublishHubInput {
     pub description: String,
     #[serde(default)]
     pub tags: Vec<String>,
-    #[serde(default)]
-    pub resolution_hint: String,
     #[serde(default)]
     pub changelog: String,
 }
@@ -332,8 +328,6 @@ struct ShareDetailApiResponse {
     target_count: usize,
     #[serde(default)]
     os_hint: String,
-    #[serde(default)]
-    resolution_hint: String,
     #[serde(default)]
     download_count: u64,
     #[serde(default)]
@@ -556,13 +550,13 @@ impl ShareClient {
             .filter(|t| !t.is_empty())
             .collect();
         let create_url = format!("{}/api/v1/shares", self.base_url);
+        let expire_days = input.expire_days.clamp(1, 30);
         let create_body = serde_json::json!({
             "title": title,
             "description": input.description.trim(),
             "tags": tags,
             "osHint": input.os_hint.trim(),
-            "resolutionHint": input.resolution_hint.trim(),
-            "expireDays": input.expire_days,
+            "expireDays": expire_days,
             "irVersion": record.ir.ir_version,
             "nodeCount": record.ir.flow.nodes.len(),
             "targetCount": record.ir.targets.len(),
@@ -596,7 +590,6 @@ impl ShareClient {
             target_count: detail.target_count,
             asset_count: detail.assets.len(),
             os_hint: detail.os_hint,
-            resolution_hint: detail.resolution_hint,
             download_count: detail.download_count,
             created_at: detail.created_at,
             expires_at: detail.expires_at,
@@ -722,7 +715,6 @@ impl ShareClient {
             "title": title,
             "description": input.description.trim(),
             "tags": tags,
-            "resolutionHint": input.resolution_hint.trim(),
             "changelog": input.changelog.trim(),
             "irVersion": record.ir.ir_version,
             "nodeCount": record.ir.flow.nodes.len(),

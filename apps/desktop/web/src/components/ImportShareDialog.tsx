@@ -148,11 +148,10 @@ export function ImportShareDialog({
                   </div>
                 )}
 
-                <div className="grid grid-cols-2 gap-1.5 rounded bg-panel/70 px-2.5 py-2 text-[11px] text-mute">
+                <div className="grid grid-cols-3 gap-1.5 rounded bg-panel/70 px-2.5 py-2 text-[11px] text-mute">
                   <div>节点数：{preview.nodeCount}</div>
                   <div>模板素材：{preview.assetCount} 张</div>
                   <div>录制系统：{preview.osHint || '未注明'}</div>
-                  <div>分辨率：{preview.resolutionHint || '未注明'}</div>
                 </div>
 
                 {!preview.compatible && (

@@ -1,4 +1,5 @@
 import {
+  Camera,
   ExternalLink,
   Globe,
   LayoutGrid,
@@ -164,6 +165,14 @@ export function TopBar() {
           </Button>
           <div className="mx-1 h-5 w-px bg-line" />
           <SurfacePicker />
+          <Button
+            variant="ghost"
+            disabled={!open}
+            onClick={() => setUi({ liveDialogOpen: true })}
+            title="打开大画面预览与目标截取窗口"
+          >
+            <Camera size={15} /> 画面
+          </Button>
           <Button variant="ghost" disabled={!open} onClick={validateNow} title="校验脚本">
             <ShieldCheck size={15} /> 校验
           </Button>

@@ -8,7 +8,7 @@
 
 - **核心闭环**：发现脚本 → 预览只读流程图与模板缩略图 → 一键导入 → 跟随广场版本自动更新（可选）→ 登录用户发布/更新自己的广场脚本。
 - **Local-First**：断网或不登录时，本地编辑、运行、导出 100% 不受影响；浏览和导入广场脚本无需登录，发布/更新/下架需要登录账号。
-- **跨端一致**：脚本本身平台无关，广场列表不做操作系统过滤，仅支持关键词搜索与标签筛选；录制分辨率提示在详情页展示供参考。
+- **跨端一致**：脚本本身平台无关，广场列表不做操作系统过滤，仅支持关键词搜索与标签筛选。
 - **v1 不做**：审核流（当前不开放注册，登录用户可控）、点赞/评论/评分、第三方多源订阅。
 
 ---
@@ -31,7 +31,6 @@ CREATE TABLE IF NOT EXISTS hub_scripts (
     asset_ids       JSON            NOT NULL COMMENT '引用的模板素材 ID 列表（关联 assets.id，JSON 字符串数组）',
     node_count      INT             NOT NULL DEFAULT 0 COMMENT '节点数量',
     target_count    INT             NOT NULL DEFAULT 0 COMMENT '目标数量',
-    resolution_hint VARCHAR(64)     NOT NULL DEFAULT '' COMMENT '录制分辨率与缩放提示（仅参考）',
     download_count  BIGINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '被导入/更新次数',
     deleted_at      DATETIME(3)     NULL COMMENT '软删除时间（UTC，NULL 表示已上架）',
     created_at      DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '首次发布时间（UTC）',
@@ -55,8 +54,8 @@ CREATE TABLE IF NOT EXISTS hub_scripts (
 | `GET /api/hub/scripts/{id}` | 公开 | 获取广场脚本完整详情（含 `ir`、作者昵称/头像、`version`、`changelog`、`assets: [{ sha256, url, sizeBytes, width, height }]`）。带 `?mode=import` 时递增 `download_count`。 |
 | `POST /api/hub/versions/check` | 公开 | 批量查询最新版本号。请求 `{ ids: string[] }`（最多 100 个），返回 `{ items: [{ id, version, title, changelog, irVersion, updatedAt }] }`（已下架的 ID 不出现在返回列表中）。 |
 | `GET /api/hub/mine` | 需登录 | 获取当前登录用户发布到广场的脚本列表（便于发布新版本或下架）。 |
-| `POST /api/hub/scripts` | 需登录 | 发布新脚本到广场（初始 `version = 1`）。请求体：`{ title, description, tags, resolutionHint, irVersion, ir, assetHashes, nodeCount, targetCount }`。 |
-| `PUT /api/hub/scripts/{id}` | 需登录（仅作者） | 发布新版本（`version = version + 1`），可更新标题、简介、标签、分辨率提示、`changelog`、`ir` 及素材引用。 |
+| `POST /api/hub/scripts` | 需登录 | 发布新脚本到广场（初始 `version = 1`）。请求体：`{ title, description, tags, irVersion, ir, assetHashes, nodeCount, targetCount }`。 |
+| `PUT /api/hub/scripts/{id}` | 需登录（仅作者） | 发布新版本（`version = version + 1`），可更新标题、简介、标签、`changelog`、`ir` 及素材引用。 |
 | `DELETE /api/hub/scripts/{id}` | 需登录（仅作者） | 软删除（从广场下架）。已导入到本地的脚本不受影响。 |
 
 ---
@@ -105,7 +104,7 @@ CREATE TABLE IF NOT EXISTS hub_scripts (
 1. **顶栏视图切换**：在顶栏增加轻量的 `画布` / `广场` 分段切换按钮；切换到 `广场` 时主区域展示脚本广场视图（支持随时切回画布，不丢失编辑状态）。
 2. **广场列表与详情**：
    - 顶部提供搜索框、排序切换（最新更新 / 最多导入）、标签筛选条及刷新按钮。
-   - 点击任意脚本卡片进入详情视图：展示作者、版本、`changelog`、录制分辨率提示、**只读流程图预览**（复用 `@xyflow/react` + 节点渲染组件，关闭编辑与拖拽）以及**模板目标缩略图网格**（使用详情返回的签名图片 URL 展示）。
+   - 点击任意脚本卡片进入详情视图：展示作者、版本、`changelog`、**只读流程图预览**（复用 `@xyflow/react` + 节点渲染组件，关闭编辑与拖拽）以及**模板目标缩略图网格**（使用详情返回的签名图片 URL 展示）。
    - 导入按钮旁提供勾选框「导入后跟随广场自动更新」（默认勾选）。
 3. **发布与更新版本**：
    - 在左侧脚本列表中，每个脚本新增「发布到广场」入口（复用模板隐私检查缩略图确认）：支持「作为新脚本发布」或「更新我已发布的某个广场脚本（填写本次更新说明，版本号自动 +1）」。

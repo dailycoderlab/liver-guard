@@ -343,6 +343,7 @@ export const mockBackend: Backend = {
     if (!found) throw new Error('脚本不存在');
     await sleep(250);
     const code = Math.random().toString(36).slice(2, 10).toUpperCase();
+    const days = Math.min(Math.max(input.expireDays || 7, 1), 30);
     const item: MyShareItem = {
       code,
       title: input.title.trim() || found.name,
@@ -355,7 +356,7 @@ export const mockBackend: Backend = {
       shareUrl: `${MOCK_DEFAULT_API}/s/${code}`,
       deepLink: `liverguard://import/${code}`,
       createdAt: new Date().toISOString(),
-      expiresAt: input.expireDays ? new Date(Date.now() + input.expireDays * 86_400_000).toISOString() : null,
+      expiresAt: new Date(Date.now() + days * 86_400_000).toISOString(),
       expired: false,
     };
     const list = load<MyShareItem[]>(SHARES_KEY, []);
@@ -378,7 +379,6 @@ export const mockBackend: Backend = {
       targetCount: 2,
       assetCount: 2,
       osHint: 'macos',
-      resolutionHint: '1920x1080@2x',
       downloadCount: 1,
       createdAt: mine?.createdAt ?? new Date().toISOString(),
       expiresAt: mine?.expiresAt ?? null,
@@ -447,7 +447,6 @@ export const mockBackend: Backend = {
         title: input.title.trim(),
         description: input.description.trim(),
         tags: input.tags,
-        resolutionHint: input.resolutionHint.trim(),
         changelog: input.changelog.trim(),
         version: prev.version + 1,
         nodeCount: record.ir.flow.nodes.length,
@@ -473,7 +472,6 @@ export const mockBackend: Backend = {
       compatible: true,
       nodeCount: record.ir.flow.nodes.length,
       targetCount: Object.keys(record.ir.targets).length,
-      resolutionHint: input.resolutionHint.trim(),
       downloadCount: 0,
       createdAt: now,
       updatedAt: now,

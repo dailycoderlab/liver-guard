@@ -32,10 +32,10 @@ function AssetThumb({ name, sha }: { name: string; sha: string }) {
 }
 
 const EXPIRE_OPTIONS: { value: string; label: string }[] = [
-  { value: '7', label: '7 天' },
-  { value: '30', label: '30 天（推荐）' },
-  { value: '90', label: '90 天' },
-  { value: '0', label: '长期有效' },
+  { value: '1', label: '1 天' },
+  { value: '7', label: '7 天（推荐）' },
+  { value: '14', label: '14 天' },
+  { value: '30', label: '30 天' },
 ];
 
 export function ShareDialog({
@@ -58,8 +58,7 @@ export function ShareDialog({
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [tagsText, setTagsText] = useState('');
-  const [resolutionHint, setResolutionHint] = useState('');
-  const [expireDays, setExpireDays] = useState('30');
+  const [expireDays, setExpireDays] = useState('7');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ShareReceipt | null>(null);
@@ -72,8 +71,7 @@ export function ShareDialog({
     setTitle(scriptName);
     setDescription('');
     setTagsText('');
-    setResolutionHint('');
-    setExpireDays('30');
+    setExpireDays('7');
     setError(null);
     setResult(null);
     setCopied(null);
@@ -143,8 +141,7 @@ export function ShareDialog({
         title: trimmedTitle,
         description: description.trim(),
         tags,
-        resolutionHint: resolutionHint.trim(),
-        expireDays: days > 0 ? days : null,
+        expireDays: Number.isFinite(days) ? Math.min(Math.max(Math.round(days), 1), 30) : 7,
       });
       setResult(created);
       useUi.getState().notify(`脚本已分享，分享码 LG-${created.code}`);
@@ -284,10 +281,6 @@ export function ShareDialog({
                     </Select>
                   </Field>
                 </div>
-
-                <Field label="录制分辨率提示（可选）" hint="帮助他人判断跨机器是否需要重录模板，例如 1920x1080@2x">
-                  <Input value={resolutionHint} maxLength={64} onChange={(e) => setResolutionHint(e.target.value)} placeholder="1920x1080@2x" />
-                </Field>
 
                 <div className="flex flex-col gap-2 rounded-lg border border-warn/35 bg-warn/5 p-3">
                   <div className="flex items-center gap-1.5 text-xs font-medium text-warn">
