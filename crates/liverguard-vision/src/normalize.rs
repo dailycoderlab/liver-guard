@@ -126,8 +126,14 @@ mod tests {
 
     #[test]
     fn effective_width_caps_without_upscaling() {
-        assert_eq!(effective_canonical_width(2880, DEFAULT_CANONICAL_WIDTH), 960.0);
-        assert_eq!(effective_canonical_width(800, DEFAULT_CANONICAL_WIDTH), 800.0);
+        assert_eq!(
+            effective_canonical_width(2880, DEFAULT_CANONICAL_WIDTH),
+            960.0
+        );
+        assert_eq!(
+            effective_canonical_width(800, DEFAULT_CANONICAL_WIDTH),
+            800.0
+        );
         assert_eq!(effective_canonical_width(1280, CANONICAL_WIDTH), 480.0);
     }
 }

@@ -410,7 +410,11 @@ pub fn multi_scale_match_robust(
         }
     }
 
-    matches.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+    matches.sort_by(|a, b| {
+        b.score
+            .partial_cmp(&a.score)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     dedup_overlapping(&mut matches, max_count);
     Ok(MatchPass {
         matches,

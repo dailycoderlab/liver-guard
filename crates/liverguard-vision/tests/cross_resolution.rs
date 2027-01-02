@@ -115,7 +115,10 @@ fn retina_recording_matches_on_lower_resolution_windows_emulator() {
         btn_rect.3,
         Scalar::new(60.0, 180.0, 240.0, 0.0),
     );
-    let mac_frame = Frame::new(mac_img.try_clone().unwrap(), Bounds::new(0.0, 0.0, 1440.0, 900.0, 2.0));
+    let mac_frame = Frame::new(
+        mac_img.try_clone().unwrap(),
+        Bounds::new(0.0, 0.0, 1440.0, 900.0, 2.0),
+    );
     let created = create_template(&mac_frame, btn_rect).unwrap();
 
     // User B plays on Windows 1280x800 @ 1x with slight cross-OS colour tint.
@@ -144,15 +147,26 @@ fn retina_recording_matches_on_lower_resolution_windows_emulator() {
     let win_frame = Frame::new(tinted, Bounds::new(100.0, 50.0, 1280.0, 800.0, 1.0));
 
     let mut store = AssetStore::in_memory();
-    store.put_bytes(&created.target.asset, &created.png).unwrap();
+    store
+        .put_bytes(&created.target.asset, &created.png)
+        .unwrap();
     let mut engine = MatcherEngine::without_reuse(store);
 
     let hit = engine
-        .resolve(&Target::Template(created.target), "start_btn", &win_frame, (0.0, 0.0))
+        .resolve(
+            &Target::Template(created.target),
+            "start_btn",
+            &win_frame,
+            (0.0, 0.0),
+        )
         .unwrap()
         .expect("should match across Retina -> 1280x800 with colour shift");
 
-    assert!(hit.score >= 0.85, "expected high score, got {:.3}", hit.score);
+    assert!(
+        hit.score >= 0.85,
+        "expected high score, got {:.3}",
+        hit.score
+    );
     let expected_x = 100.0 + ((btn_rect.0 as f64 + btn_rect.2 as f64 / 2.0) / 2880.0) * 1280.0;
     let expected_y = 50.0 + ((btn_rect.1 as f64 + btn_rect.3 as f64 / 2.0) / 1800.0) * 800.0;
     assert!(
@@ -196,15 +210,26 @@ fn roi_fallback_recovers_target_shifted_by_emulator_sidebar_and_aspect_ratio() {
     let b_frame = Frame::new(b_img, Bounds::new(0.0, 0.0, 1280.0, 720.0, 1.0));
 
     let mut store = AssetStore::in_memory();
-    store.put_bytes(&created.target.asset, &created.png).unwrap();
+    store
+        .put_bytes(&created.target.asset, &created.png)
+        .unwrap();
     let mut engine = MatcherEngine::without_reuse(store);
 
     let hit = engine
-        .resolve(&Target::Template(created.target), "shifted", &b_frame, (0.0, 0.0))
+        .resolve(
+            &Target::Template(created.target),
+            "shifted",
+            &b_frame,
+            (0.0, 0.0),
+        )
         .unwrap()
         .expect("full-frame fallback should recover target outside ROI");
 
-    assert!(hit.score >= 0.85, "expected score >= 0.85, got {:.3}", hit.score);
+    assert!(
+        hit.score >= 0.85,
+        "expected score >= 0.85, got {:.3}",
+        hit.score
+    );
     assert!(
         hit.warnings.iter().any(|w| w == "roi_fallback_fullframe"),
         "expected roi_fallback_fullframe warning, got {:?}",
@@ -312,14 +337,24 @@ fn miss_populates_last_diagnostic_with_best_raw_score_and_context() {
     created.target.scale = ScaleSpec::default();
 
     // Empty scene where the button does not exist at all.
-    let empty_frame = Frame::new(make_scene(1280, 720), Bounds::new(0.0, 0.0, 1280.0, 720.0, 1.0));
+    let empty_frame = Frame::new(
+        make_scene(1280, 720),
+        Bounds::new(0.0, 0.0, 1280.0, 720.0, 1.0),
+    );
 
     let mut store = AssetStore::in_memory();
-    store.put_bytes(&created.target.asset, &created.png).unwrap();
+    store
+        .put_bytes(&created.target.asset, &created.png)
+        .unwrap();
     let mut engine = MatcherEngine::without_reuse(store);
 
     let hit = engine
-        .resolve(&Target::Template(created.target), "missing", &empty_frame, (0.0, 0.0))
+        .resolve(
+            &Target::Template(created.target),
+            "missing",
+            &empty_frame,
+            (0.0, 0.0),
+        )
         .unwrap();
     assert!(hit.is_none());
 
